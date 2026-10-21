@@ -1,0 +1,16 @@
+# Biên dịch Java
+*.class
+bin/
+out/
+
+# Cấu hình IDE (VS Code, Eclipse, IntelliJ)
+.vscode/
+.settings/
+.classpath
+.project
+.idea/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
