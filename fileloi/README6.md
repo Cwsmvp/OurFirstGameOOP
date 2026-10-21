@@ -8,7 +8,8 @@ Model Player hiện đã được hiển thị đúng toàn bộ frame và lớn
 - Sprite sheet `res/player/Idle.png` có kích thước `128x128`.
 - Sprite sheet gồm 4 cột và 4 dòng.
 - Mỗi frame có kích thước đúng là `32x32` pixel.
-- Kích thước vẽ trên màn hình được tăng từ `32x32` lên `36x36` pixel.
+- Kích thước vẽ trên màn hình được tăng từ `32x32` lên `60x60` pixel.
+- Đây là mức lớn gấp 1,5 lần so với kích thước hiển thị trước đó `40x40`.
 - Model được căn giữa quanh vị trí cũ để không bị lệch khi phóng to.
 
 ## 2. Lỗi đã sửa trong `Player.java`
@@ -48,12 +49,31 @@ g2.drawImage(currentFrame, x, y, gp.tileSize, gp.tileSize, null);
 Code hiện tại dùng kích thước lớn hơn 4 pixel:
 
 ```java
-final int drawSize = gp.tileSize + 4;
+final int drawSize = gp.tileSize + 28;
 final int drawOffset = (drawSize - gp.tileSize) / 2;
 ```
 
 Frame được vẽ tại `x - drawOffset`, `y - drawOffset`, nên model rộng và cao
-`36x36` nhưng vẫn nằm cân đối quanh ô `32x32`.
+`60x60` nhưng vẫn nằm cân đối quanh ô `32x32`.
+
+### Khôi phục chạy bằng Shift và giảm tốc độ đi bộ
+
+`KeyHandler` đã có sẵn `shiftPressed`, nhưng `Player.update()` trước đó luôn
+dùng trực tiếp tốc độ `4` và không kiểm tra trạng thái Shift. Đã sửa lại:
+
+```java
+speed = keyH.shiftPressed ? RUN_SPEED : WALK_SPEED;
+```
+
+Giá trị hiện tại:
+
+```text
+Đi bộ bình thường: 2 pixel mỗi frame
+Giữ Shift để chạy: 4 pixel mỗi frame
+```
+
+Vì game chạy khoảng 60 FPS, tốc độ đi bộ mới chậm hơn rõ rệt và Shift sẽ tăng
+tốc độ lên gấp đôi khi đang giữ phím.
 
 ## 3. Kiểm tra đã thực hiện
 

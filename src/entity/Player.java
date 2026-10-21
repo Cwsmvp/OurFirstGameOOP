@@ -19,6 +19,8 @@ public class Player {
     MouseHandler mouseH;
 
     public int x, y, speed;
+    private static final int WALK_SPEED = 4;
+    private static final int RUN_SPEED = 6;
 
     // Sprite Sheet chứa trạng thái Idle
     public BufferedImage idleSheet;
@@ -47,7 +49,7 @@ public class Player {
     public void setDefaultValues() {
         x = 100;
         y = 100;
-        speed = 4;
+        speed = WALK_SPEED;
     }
 
     // Đọc file Idle.png và cắt thành các ô 32x32 pixel.
@@ -100,6 +102,8 @@ public class Player {
 
     public void update() {
         // 1. Di chuyển nhân vật & Cập nhật hướng nhìn
+        speed = keyH.shiftPressed ? RUN_SPEED : WALK_SPEED;
+
         if (keyH.upPressed) {
             y -= speed;
             direction = "up";
@@ -133,7 +137,7 @@ public class Player {
         }
 
         // Vẽ lớn hơn ô game một chút nhưng vẫn căn giữa trong ô.
-        final int drawSize = gp.tileSize + 4;
+        final int drawSize = gp.tileSize + 28;
         final int drawOffset = (drawSize - gp.tileSize) / 2;
 
         // 2. Vẽ Model Ninja lên màn hình GamePanel
