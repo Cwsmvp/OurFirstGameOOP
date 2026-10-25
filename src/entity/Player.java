@@ -33,6 +33,8 @@ public class Player {
 
     // Hướng nhìn mặc định
     public String direction = "down";
+    private final Weapon weapon;
+    private double angle;
 
     // Bộ đếm thời gian chuyển đổi Frame Animation
     private int spriteCounter = 0;
@@ -44,6 +46,7 @@ public class Player {
         this.mouseH = mouseH;
         setDefaultValues();
         getPlayerImage();
+        weapon = new Bow(gp);
     }
 
     public void setDefaultValues() {
@@ -124,6 +127,10 @@ public class Player {
             spriteNum = (spriteNum + 1) % 4; // Tự động lặp lại 0 -> 1 -> 2 -> 3 -> 0
             spriteCounter = 0;
         }
+
+        int centerX = x + gp.tileSize / 2;
+        int centerY = y + gp.tileSize / 2;
+        angle = Math.atan2(mouseH.mouseY - centerY, mouseH.mouseX - centerX);
     }
 
     public void draw(Graphics2D g2) {
@@ -149,5 +156,7 @@ public class Player {
             g2.setColor(Color.CYAN);
             g2.fillOval(x - drawOffset, y - drawOffset, drawSize, drawSize);
         }
+
+        weapon.draw(g2, x + gp.tileSize / 2, y + gp.tileSize / 2, angle);
     }
 }
