@@ -3,107 +3,92 @@ package Main;
 import entity.Player;
 
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 
-// Panel hiển thị game và chạy game loop.
-public class GamePanel extends JPanel implements Runnable {
+/** Cập nhật và vẽ game trên Swing event dispatch thread. */
+public class GamePanel extends JPanel {
     public static final int GAME_WIDTH = 960;
     public static final int GAME_HEIGHT = 540;
     public static final int TILE_SIZE = 32;
     private static final int FPS = 60;
+    private static final long UPDATE_NANOS = 1_000_000_000L / FPS;
+    private static final long MAX_ELAPSED_NANOS = 250_000_000L;
+    private static final int MAX_UPDATES_PER_TICK = 5;
 
-    public final int gameWidth = GAME_WIDTH;
-    public final int gameHeight = GAME_HEIGHT;
-    public final int tileSize = TILE_SIZE;
-
-    private final BufferedImage tempScreen;
-    private final Graphics2D g2;
-    private final KeyHandler keyH;
-    private final MouseHandler mouseH;
+    private final KeyHandler keyHandler = new KeyHandler();
+    private final MouseHandler mouseHandler = new MouseHandler();
+    private final Timer gameTimer;
     private Player player;
-    private Thread gameThread;
-    private volatile boolean running;
+    private long previousTickNanos;
+    private long accumulatedNanos;
 
     public GamePanel() {
         setPreferredSize(new Dimension(GAME_WIDTH, GAME_HEIGHT));
         setBackground(Color.BLACK);
         setDoubleBuffered(true);
-
-        keyH = new KeyHandler();
-        addKeyListener(keyH);
         setFocusable(true);
 
-        mouseH = new MouseHandler();
-        addMouseListener(mouseH);
-        addMouseMotionListener(mouseH);
+        addKeyListener(keyHandler);
+        addFocusListener(keyHandler);
+        addMouseListener(mouseHandler);
+        addMouseMotionListener(mouseHandler);
+        addFocusListener(mouseHandler);
 
-        tempScreen = new BufferedImage(GAME_WIDTH, GAME_HEIGHT, BufferedImage.TYPE_INT_ARGB);
-        g2 = tempScreen.createGraphics();
+        gameTimer = new Timer(1000 / FPS, event -> tick());
+        gameTimer.setCoalesce(true);
     }
 
     public void setupGame() {
-        player = new Player(this, keyH, mouseH);
+        player = new Player(keyHandler);
     }
 
-    public void startGameThread() {
-        if (running) {
+    public void startGameLoop() {
+        if (gameTimer.isRunning()) {
             return;
         }
-        running = true;
-        gameThread = new Thread(this, "game-loop");
-        gameThread.start();
+        previousTickNanos = System.nanoTime();
+        accumulatedNanos = 0;
+        gameTimer.start();
     }
 
-    @Override
-    public void run() {
-        final long frameTime = 1_000_000_000L / FPS;
-        long nextFrame = System.nanoTime();
+    public void stopGameLoop() {
+        gameTimer.stop();
+    }
 
-        while (running) {
-            update();
-            drawToTempScreen();
-            drawToWindow();
+    private void tick() {
+        long now = System.nanoTime();
+        long elapsed = Math.min(now - previousTickNanos, MAX_ELAPSED_NANOS);
+        previousTickNanos = now;
+        accumulatedNanos += Math.max(0, elapsed);
 
-            nextFrame += frameTime;
-            long sleepTime = nextFrame - System.nanoTime();
-            if (sleepTime > 0) {
-                try {
-                    Thread.sleep(sleepTime / 1_000_000L, (int) (sleepTime % 1_000_000L));
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    running = false;
-                }
-            } else {
-                nextFrame = System.nanoTime();
+        int updates = 0;
+        while (accumulatedNanos >= UPDATE_NANOS && updates < MAX_UPDATES_PER_TICK) {
+            if (player != null) {
+                player.update();
             }
+            accumulatedNanos -= UPDATE_NANOS;
+            updates++;
         }
-    }
-
-    private void update() {
-        if (player != null) {
-            player.update();
+        if (updates == MAX_UPDATES_PER_TICK && accumulatedNanos >= UPDATE_NANOS) {
+            accumulatedNanos %= UPDATE_NANOS;
         }
-    }
-
-    private void drawToTempScreen() {
-        g2.setColor(Color.BLACK);
-        g2.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-        if (player != null) {
-            player.draw(g2);
-        }
-    }
-
-    private void drawToWindow() {
         repaint();
     }
 
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
-        graphics.drawImage(tempScreen, 0, 0, getWidth(), getHeight(), null);
+        if (player != null) {
+            Graphics2D drawing = (Graphics2D) graphics.create();
+            try {
+                player.draw(drawing);
+            } finally {
+                drawing.dispose();
+            }
+        }
     }
 }

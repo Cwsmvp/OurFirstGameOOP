@@ -1,26 +1,21 @@
 package entity.weapons;
 
+import entity.Facing;
+
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import Main.GamePanel;
 
-/** Lớp cơ sở cho vũ khí được vẽ theo góc ngắm của người chơi. */
-public class Weapon {
-    protected final GamePanel gp;
+/** Vũ khí được vẽ theo hướng mặt của người chơi. */
+public abstract class Weapon {
+    protected final int tileSize;
     protected BufferedImage sprite;
     protected String name;
     protected int damage;
     protected int attackSpeed;
 
-    public Weapon(GamePanel gp) {
-        this.gp = gp;
+    protected Weapon(int tileSize) {
+        this.tileSize = tileSize;
     }
 
-    public void getWeaponImage() {
-        // Vũ khí con tự nạp sprite của nó.
-    }
-
-    public void draw(Graphics2D g2, int playerCenterX, int playerCenterY, double angle) {
-        // Vũ khí con tự định nghĩa cách vẽ.
-    }
+    public abstract void draw(Graphics2D graphics, int playerCenterX, int playerCenterY, Facing facing);
 }

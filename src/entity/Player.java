@@ -1,5 +1,11 @@
 package entity;
 
+import Main.GamePanel;
+import Main.KeyHandler;
+import entity.weapons.Bow;
+import entity.weapons.Weapon;
+
+import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -7,156 +13,144 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import javax.imageio.ImageIO;
-
-import Main.GamePanel;
-import Main.KeyHandler;
-import Main.MouseHandler;
 
 public class Player {
-    GamePanel gp;
-    KeyHandler keyH;
-    MouseHandler mouseH;
+    private static final int FRAME_SIZE = 32;
+    private static final int FRAME_COUNT = 4;
+    private static final int ANIMATION_TICKS = 12;
+    private static final double WALK_SPEED = 4;
+    private static final double RUN_SPEED = 6;
 
-    public int x, y, speed;
-    private static final int WALK_SPEED = 4;
-    private static final int RUN_SPEED = 6;
-
-    // Sprite Sheet chứa trạng thái Idle
-    public BufferedImage idleSheet;
-
-    // Mảng chứa 4 frame animation cho 4 hướng
-    public BufferedImage[] downFrames  = new BufferedImage[4];
-    public BufferedImage[] upFrames    = new BufferedImage[4];
-    public BufferedImage[] leftFrames  = new BufferedImage[4];
-    public BufferedImage[] rightFrames = new BufferedImage[4];
-
-    // Hướng nhìn mặc định
-    public String direction = "down";
+    private final KeyHandler keyHandler;
     private final Weapon weapon;
-    private double angle;
+    private final BufferedImage[][] idleFrames;
+    private final BufferedImage[][] walkFrames;
+    private double x = 100;
+    private double y = 100;
+    private Facing facing = Facing.DOWN;
+    private boolean moving;
+    private int animationTicks;
+    private int animationFrame;
 
-    // Bộ đếm thời gian chuyển đổi Frame Animation
-    private int spriteCounter = 0;
-    private int spriteNum = 0; // Chạy từ 0 đến 3 (4 frames)
-
-    public Player(GamePanel gp, KeyHandler keyH, MouseHandler mouseH) {
-        this.gp = gp;
-        this.keyH = keyH;
-        this.mouseH = mouseH;
-        setDefaultValues();
-        getPlayerImage();
-        weapon = new Bow(gp);
+    public Player(KeyHandler keyHandler) {
+        this.keyHandler = keyHandler;
+        idleFrames = loadFrames("/player/Idle.png");
+        walkFrames = loadFrames("/player/Walk.png");
+        weapon = new Bow(GamePanel.TILE_SIZE);
     }
 
-    public void setDefaultValues() {
-        x = 100;
-        y = 100;
-        speed = WALK_SPEED;
+    private BufferedImage[][] loadFrames(String resourcePath) {
+        BufferedImage[][] frames = new BufferedImage[Facing.values().length][FRAME_COUNT];
+        try (InputStream stream = openImage(resourcePath)) {
+            BufferedImage sheet = ImageIO.read(stream);
+            if (sheet == null || sheet.getWidth() < FRAME_SIZE * Facing.values().length
+                    || sheet.getHeight() < FRAME_SIZE * FRAME_COUNT) {
+                throw new IOException(resourcePath + " phải là sprite sheet tối thiểu 128x128 pixel");
+            }
+            for (Facing direction : Facing.values()) {
+                for (int frame = 0; frame < FRAME_COUNT; frame++) {
+                    frames[direction.spriteColumn()][frame] = sheet.getSubimage(
+                            direction.spriteColumn() * FRAME_SIZE, frame * FRAME_SIZE,
+                            FRAME_SIZE, FRAME_SIZE);
+                }
+            }
+        } catch (IOException exception) {
+            System.err.println("Không thể nạp " + resourcePath + ": " + exception.getMessage());
+        }
+        return frames;
     }
 
-    // Đọc file Idle.png và cắt thành các ô 32x32 pixel.
-    // Idle.png là sprite sheet 4 cột x 4 dòng, kích thước 128x128.
-    public void getPlayerImage() {
-        final int frameWidth = 32;
-        final int frameHeight = 32;
-
-        try (InputStream imageStream = openPlayerImage()) {
-            idleSheet = ImageIO.read(imageStream);
-            if (idleSheet == null) {
-                throw new IOException("File Idle.png không phải là ảnh hợp lệ.");
-            }
-
-            if (idleSheet.getWidth() < frameWidth * 4 || idleSheet.getHeight() < frameHeight * 4) {
-                throw new IOException("Idle.png phải có kích thước tối thiểu 64x64 pixel.");
-            }
-
-            // Cắt 4 frame cho mỗi hướng: 4 cột, 4 dòng.
-            for (int row = 0; row < 4; row++) {
-                downFrames[row]  = idleSheet.getSubimage(0 * frameWidth, row * frameHeight, frameWidth, frameHeight);
-                upFrames[row]    = idleSheet.getSubimage(1 * frameWidth, row * frameHeight, frameWidth, frameHeight);
-                leftFrames[row]  = idleSheet.getSubimage(2 * frameWidth, row * frameHeight, frameWidth, frameHeight);
-                rightFrames[row] = idleSheet.getSubimage(3 * frameWidth, row * frameHeight, frameWidth, frameHeight);
-            }
-        } catch (IOException e) {
-            System.err.println("Không thể nạp res/player/Idle.png: " + e.getMessage());
-            e.printStackTrace();
+    private InputStream openImage(String resourcePath) throws IOException {
+        InputStream stream = Player.class.getResourceAsStream(resourcePath);
+        if (stream != null) {
+            return stream;
         }
-    }
-
-    private InputStream openPlayerImage() throws IOException {
-        InputStream classpathStream = getClass().getResourceAsStream("/player/Idle.png");
-        if (classpathStream != null) {
-            return classpathStream;
-        }
-
-        InputStream projectClasspathStream = getClass().getResourceAsStream("/res/player/Idle.png");
-        if (projectClasspathStream != null) {
-            return projectClasspathStream;
-        }
-
-        Path filePath = Path.of("res", "player", "Idle.png");
-        if (Files.exists(filePath)) {
+        Path filePath = Path.of("res", resourcePath.substring(1));
+        if (Files.isRegularFile(filePath)) {
             return Files.newInputStream(filePath);
         }
-
-        throw new IOException("Không tìm thấy ảnh trên classpath hoặc tại " + filePath.toAbsolutePath());
+        throw new IOException("Không tìm thấy " + resourcePath + " trên classpath hoặc tại "
+                + filePath.toAbsolutePath());
     }
 
     public void update() {
-        // 1. Di chuyển nhân vật & Cập nhật hướng nhìn
-        speed = keyH.shiftPressed ? RUN_SPEED : WALK_SPEED;
+        int horizontal = (keyHandler.isRightPressed() ? 1 : 0) - (keyHandler.isLeftPressed() ? 1 : 0);
+        int vertical = (keyHandler.isDownPressed() ? 1 : 0) - (keyHandler.isUpPressed() ? 1 : 0);
+        boolean nextMoving = horizontal != 0 || vertical != 0;
 
-        if (keyH.upPressed) {
-            y -= speed;
-            direction = "up";
-        } else if (keyH.downPressed) {
-            y += speed;
-            direction = "down";
-        } else if (keyH.leftPressed) {
-            x -= speed;
-            direction = "left";
-        } else if (keyH.rightPressed) {
-            x += speed;
-            direction = "right";
+        if (nextMoving != moving) {
+            animationFrame = 0;
+            animationTicks = 0;
+        }
+        moving = nextMoving;
+
+        if (moving) {
+            double speed = keyHandler.isRunPressed() ? RUN_SPEED : WALK_SPEED;
+            double length = Math.hypot(horizontal, vertical);
+            x += horizontal / length * speed;
+            y += vertical / length * speed;
         }
 
-        // 2. Chuyển frame Idle liên tục (mỗi 12 ticks ~ 0.2 giây đổi 1 hình nhún)
-        spriteCounter++;
-        if (spriteCounter > 12) {
-            spriteNum = (spriteNum + 1) % 4; // Tự động lặp lại 0 -> 1 -> 2 -> 3 -> 0
-            spriteCounter = 0;
+        // Phím trái/phải luôn quyết định hướng mặt, kể cả khi đi chéo.
+        int horizontalFacing = keyHandler.horizontalFacing();
+        if (horizontalFacing < 0) {
+            facing = Facing.LEFT;
+        } else if (horizontalFacing > 0) {
+            facing = Facing.RIGHT;
+        } else if (moving) {
+            if (vertical > 0) {
+                facing = Facing.DOWN;
+            } else if (vertical < 0) {
+                facing = Facing.UP;
+            }
         }
 
-        int centerX = x + gp.tileSize / 2;
-        int centerY = y + gp.tileSize / 2;
-        angle = Math.atan2(mouseH.mouseY - centerY, mouseH.mouseX - centerX);
+        animationTicks++;
+        if (animationTicks >= ANIMATION_TICKS) {
+            animationFrame = (animationFrame + 1) % FRAME_COUNT;
+            animationTicks = 0;
+        }
     }
 
-    public void draw(Graphics2D g2) {
-        // 1. Chọn frame Idle tương ứng với hướng hiện tại
-        BufferedImage currentFrame = null;
-        switch (direction) {
-            case "up":    currentFrame = upFrames[spriteNum];    break;
-            case "down":  currentFrame = downFrames[spriteNum];  break;
-            case "left":  currentFrame = leftFrames[spriteNum];  break;
-            case "right": currentFrame = rightFrames[spriteNum]; break;
-        }
+    public double getX() {
+        return x;
+    }
 
-        // Vẽ lớn hơn ô game một chút nhưng vẫn căn giữa trong ô.
-        final int drawSize = gp.tileSize + 28;
-        final int drawOffset = (drawSize - gp.tileSize) / 2;
+    public double getY() {
+        return y;
+    }
 
-        // 2. Vẽ Model Ninja lên màn hình GamePanel
-        if (currentFrame != null) {
-            g2.drawImage(currentFrame, x - drawOffset, y - drawOffset,
-                    drawSize, drawSize, null);
+    public Facing getFacing() {
+        return facing;
+    }
+
+    public boolean isMoving() {
+        return moving;
+    }
+
+    public BufferedImage getCurrentFrame() {
+        BufferedImage[][] frames = moving ? walkFrames : idleFrames;
+        BufferedImage frame = frames[facing.spriteColumn()][animationFrame];
+        return frame != null ? frame : idleFrames[facing.spriteColumn()][animationFrame];
+    }
+
+    public void draw(Graphics2D graphics) {
+        int tileSize = GamePanel.TILE_SIZE;
+        int drawSize = tileSize + 28;
+        int drawOffset = (drawSize - tileSize) / 2;
+        int drawX = (int) Math.round(x) - drawOffset;
+        int drawY = (int) Math.round(y) - drawOffset;
+
+        BufferedImage frame = getCurrentFrame();
+        if (frame != null) {
+            graphics.drawImage(frame, drawX, drawY, drawSize, drawSize, null);
         } else {
-            // Hiển thị dự phòng nếu chưa đọc được ảnh
-            g2.setColor(Color.CYAN);
-            g2.fillOval(x - drawOffset, y - drawOffset, drawSize, drawSize);
+            graphics.setColor(Color.CYAN);
+            graphics.fillOval(drawX, drawY, drawSize, drawSize);
         }
 
-        weapon.draw(g2, x + gp.tileSize / 2, y + gp.tileSize / 2, angle);
+        int centerX = (int) Math.round(x + tileSize / 2.0);
+        int centerY = (int) Math.round(y + tileSize / 2.0);
+        weapon.draw(graphics, centerX, centerY, facing);
     }
 }

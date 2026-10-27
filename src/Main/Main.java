@@ -19,7 +19,7 @@ public class Main {
 
             gamePanel.setupGame();
             gamePanel.requestFocusInWindow();
-            gamePanel.startGameThread();
+            gamePanel.startGameLoop();
         });
     }
 }
