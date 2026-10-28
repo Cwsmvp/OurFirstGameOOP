@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
 
+
 import Main.GamePanel;
 import Main.KeyHandler;
 import Main.MouseHandler;
@@ -21,9 +22,20 @@ public class Player {
     public int x, y, speed;
     private static final int WALK_SPEED = 4;
     private static final int RUN_SPEED = 6;
+    // ===== Hệ thống máu và khiên =====
+    public static final int MAX_HP = 200;
+    public int hp = MAX_HP;
+
+    public static final int MAX_SHIELD = MAX_HP / 2;
+    public int shield = MAX_SHIELD;
+    // dkien kích hoạt khiên 
+    private boolean firstShieldActivated = false;
+    // tải model khien
+    
 
     // Sprite Sheet chứa trạng thái Idle
     public BufferedImage idleSheet;
+    private BufferedImage shieldImage;
 
     // Mảng chứa 4 frame animation cho 4 hướng
     public BufferedImage[] downFrames  = new BufferedImage[4];
@@ -46,13 +58,27 @@ public class Player {
         this.mouseH = mouseH;
         setDefaultValues();
         getPlayerImage();
+        getShieldImage();
         weapon = new Bow(gp);
     }
+        private void getShieldImage() {
+       try (InputStream is = openPlayerImage("shield.png")) {
+            if (is == null) {
+                throw new IOException("Không tìm thấy shield.png");
+            }
+
+            shieldImage = ImageIO.read(is);
+            } catch (IOException e) {
+                System.err.println("Lỗi tải ảnh khiên: " + e.getMessage());
+            }
+        }
 
     public void setDefaultValues() {
         x = 100;
         y = 100;
         speed = WALK_SPEED;
+        hp = MAX_HP;
+        shield = MAX_HP / 2;
     }
 
     // Đọc file Idle.png và cắt thành các ô 32x32 pixel.
@@ -61,7 +87,7 @@ public class Player {
         final int frameWidth = 32;
         final int frameHeight = 32;
 
-        try (InputStream imageStream = openPlayerImage()) {
+        try (InputStream imageStream = openPlayerImage("Idle.png"))  {
             idleSheet = ImageIO.read(imageStream);
             if (idleSheet == null) {
                 throw new IOException("File Idle.png không phải là ảnh hợp lệ.");
@@ -83,24 +109,17 @@ public class Player {
             e.printStackTrace();
         }
     }
+    private InputStream openPlayerImage(String fileName) throws IOException {
+        InputStream s = getClass().getResourceAsStream("/player/" + fileName);
+        if (s != null) return s;
 
-    private InputStream openPlayerImage() throws IOException {
-        InputStream classpathStream = getClass().getResourceAsStream("/player/Idle.png");
-        if (classpathStream != null) {
-            return classpathStream;
-        }
+        s = getClass().getResourceAsStream("/res/player/" + fileName);
+        if (s != null) return s;
 
-        InputStream projectClasspathStream = getClass().getResourceAsStream("/res/player/Idle.png");
-        if (projectClasspathStream != null) {
-            return projectClasspathStream;
-        }
+        Path filePath = Path.of("res", "player", fileName);
+        if (Files.exists(filePath)) return Files.newInputStream(filePath);
 
-        Path filePath = Path.of("res", "player", "Idle.png");
-        if (Files.exists(filePath)) {
-            return Files.newInputStream(filePath);
-        }
-
-        throw new IOException("Không tìm thấy ảnh trên classpath hoặc tại " + filePath.toAbsolutePath());
+        throw new IOException("Không tìm thấy ảnh: " + filePath.toAbsolutePath());
     }
 
     public void update() {
@@ -132,8 +151,50 @@ public class Player {
         int centerY = y + gp.tileSize / 2;
         angle = Math.atan2(mouseH.mouseY - centerY, mouseH.mouseX - centerX);
     }
+    public void takeDamage(int damage) {
+        if (damage <= 0 || hp <= 0) {
+            return;
+        }
+
+        // Khiên hấp thụ sát thương trước
+        int absorbedDamage = Math.min(shield, damage);
+        shield -= absorbedDamage;
+
+        // Phần sát thương còn lại trừ vào máu
+        int remainingDamage = damage - absorbedDamage;
+        hp = Math.max(0, hp - remainingDamage);
+
+        // Kích hoạt khiên bổ sung khi máu dưới 50%
+        if (hp < MAX_HP / 2 && !firstShieldActivated) {
+            firstShieldActivated = true;
+            shield = MAX_HP / 2;
+
+            System.out.println("Khiên đã kích hoạt!");
+        }
+}
 
     public void draw(Graphics2D g2) {
+        // Vẽ lớn hơn ô game một chút nhưng vẫn căn giữa trong ô.
+        final int drawSize = gp.tileSize + 28;
+        final int drawOffset = (drawSize - gp.tileSize) / 2;
+        // 1. Vẽ khiên trước để nhân vật nằm bên trong
+        if (shield > 0 && shieldImage != null) {
+            int centerX = x + gp.tileSize / 2;
+            int centerY = y + gp.tileSize / 2;
+
+            int shieldSize = drawSize + 8;
+            int shieldX = centerX - shieldSize / 2;
+            int shieldY = centerY - shieldSize / 2;
+
+            g2.drawImage(
+                shieldImage,
+                shieldX,
+                shieldY,
+                shieldSize,
+                shieldSize,
+                null
+            );
+        }
         // 1. Chọn frame Idle tương ứng với hướng hiện tại
         BufferedImage currentFrame = null;
         switch (direction) {
@@ -143,9 +204,7 @@ public class Player {
             case "right": currentFrame = rightFrames[spriteNum]; break;
         }
 
-        // Vẽ lớn hơn ô game một chút nhưng vẫn căn giữa trong ô.
-        final int drawSize = gp.tileSize + 28;
-        final int drawOffset = (drawSize - gp.tileSize) / 2;
+        
 
         // 2. Vẽ Model Ninja lên màn hình GamePanel
         if (currentFrame != null) {
@@ -156,7 +215,8 @@ public class Player {
             g2.setColor(Color.CYAN);
             g2.fillOval(x - drawOffset, y - drawOffset, drawSize, drawSize);
         }
-
+        //  Vẽ khiên hình tròn nếu khiên còn điểm
+        
         weapon.draw(g2, x + gp.tileSize / 2, y + gp.tileSize / 2, angle);
     }
 }

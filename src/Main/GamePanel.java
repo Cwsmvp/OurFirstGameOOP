@@ -1,6 +1,9 @@
 package Main;
 
 import entity.Player;
+import entity.Monster;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.swing.JPanel;
 import java.awt.Color;
@@ -25,6 +28,7 @@ public class GamePanel extends JPanel implements Runnable {
     private final KeyHandler keyH;
     private final MouseHandler mouseH;
     private Player player;
+    private final List<Monster> monsters = new ArrayList<>();
     private Thread gameThread;
     private volatile boolean running;
 
@@ -47,8 +51,10 @@ public class GamePanel extends JPanel implements Runnable {
 
     public void setupGame() {
         player = new Player(this, keyH, mouseH);
+        // Tạo các quái vật với tốc độ và HP riêng
+        //vd monsters.add(new Slime(this, player, 300, 200));
+        
     }
-
     public void startGameThread() {
         if (running) {
             return;
@@ -87,6 +93,9 @@ public class GamePanel extends JPanel implements Runnable {
         if (player != null) {
             player.update();
         }
+        for (Monster monster : monsters) {
+            monster.update();
+        }
     }
 
     private void drawToTempScreen() {
@@ -94,6 +103,9 @@ public class GamePanel extends JPanel implements Runnable {
         g2.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
         if (player != null) {
             player.draw(g2);
+        }
+        for (Monster monster : monsters) {
+            monster.draw(g2);
         }
     }
 
