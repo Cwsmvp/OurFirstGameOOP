@@ -1,0 +1,39 @@
+package state;
+
+import entity.Player;
+
+import java.awt.Graphics2D;
+import java.awt.event.KeyEvent;
+
+public class PlayState extends GameState {
+    public PlayState(GameStateManager gsm) {
+        super(gsm);
+    }
+
+    @Override
+    public void update() {
+        Player player = gsm.gp.getPlayer();
+        if (player != null) {
+            player.update();
+        }
+    }
+
+    @Override
+    public void draw(Graphics2D g2) {
+        Player player = gsm.gp.getPlayer();
+        if (player != null) {
+            player.draw(g2);
+        }
+    }
+
+    @Override
+    public void keyPressed(int k) {
+        if (k == KeyEvent.VK_ESCAPE) {
+            gsm.changeState(new PauseState(gsm, this));
+        }
+    }
+
+    @Override
+    public void keyReleased(int k) {
+    }
+}

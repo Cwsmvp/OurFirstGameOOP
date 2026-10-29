@@ -1,5 +1,7 @@
 package Main;
 
+import state.GameStateManager;
+
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.MouseEvent;
@@ -11,6 +13,15 @@ public class MouseHandler implements MouseListener, MouseMotionListener, FocusLi
     private int mouseX;
     private int mouseY;
     private boolean mousePressed;
+    private final GameStateManager gameStateManager;
+
+    public MouseHandler() {
+        this(null);
+    }
+
+    public MouseHandler(GameStateManager gameStateManager) {
+        this.gameStateManager = gameStateManager;
+    }
 
     public int getMouseX() {
         return mouseX;
@@ -28,6 +39,9 @@ public class MouseHandler implements MouseListener, MouseMotionListener, FocusLi
     public void mouseMoved(MouseEvent event) {
         mouseX = event.getX();
         mouseY = event.getY();
+        if (gameStateManager != null) {
+            gameStateManager.mouseMoved(mouseX, mouseY);
+        }
     }
 
     @Override
@@ -37,22 +51,33 @@ public class MouseHandler implements MouseListener, MouseMotionListener, FocusLi
 
     @Override
     public void mousePressed(MouseEvent event) {
+        mouseMoved(event);
         event.getComponent().requestFocusInWindow();
         if (event.getButton() == MouseEvent.BUTTON1) {
             mousePressed = true;
+            if (gameStateManager != null) {
+                gameStateManager.mousePressed(mouseX, mouseY);
+            }
         }
     }
 
     @Override
     public void mouseReleased(MouseEvent event) {
+        mouseMoved(event);
         if (event.getButton() == MouseEvent.BUTTON1) {
             mousePressed = false;
+            if (gameStateManager != null) {
+                gameStateManager.mouseReleased(mouseX, mouseY);
+            }
         }
     }
 
     @Override
     public void focusLost(FocusEvent event) {
         mousePressed = false;
+        if (gameStateManager != null) {
+            gameStateManager.cancelMouseInput();
+        }
     }
 
     @Override
@@ -65,9 +90,13 @@ public class MouseHandler implements MouseListener, MouseMotionListener, FocusLi
 
     @Override
     public void mouseEntered(MouseEvent event) {
+        mouseMoved(event);
     }
 
     @Override
     public void mouseExited(MouseEvent event) {
+        if (gameStateManager != null) {
+            gameStateManager.cancelMouseInput();
+        }
     }
 }
