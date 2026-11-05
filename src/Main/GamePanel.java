@@ -1,121 +1,324 @@
 package Main;
 
 import entity.Player;
+import entity.Tengu;
+import entity.BigMinotaur;
+import entity.Goblin;
+import entity.Kitsune;
 import entity.Monster;
+import entity.MonsterState;
+import entity.Omukade;
+import entity.Orc;
+
+//import entity.BringerOfDeath;
+/*import entity.Orc;
+import entity.Slime;
+import entity.Skeleton;
+import entity.Flyeye;
+import entity.Necromancer;
+import entity.BringerOfDeath;*/
+/*import entity.Golem1;
+import entity.Shardsoul;
+import entity.Worm;*/
+
+
+
+
+
+
+
+
+
 import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.JPanel;
+import javax.swing.Timer;
+
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 
-// Panel hiển thị game và chạy game loop.
-public class GamePanel extends JPanel implements Runnable {
+/**
+ * Cập nhật và vẽ game trên Swing event dispatch thread.
+ */
+public class GamePanel extends JPanel {
+
     public static final int GAME_WIDTH = 960;
     public static final int GAME_HEIGHT = 540;
     public static final int TILE_SIZE = 32;
+
     private static final int FPS = 60;
+    private static final long UPDATE_NANOS = 1_000_000_000L / FPS;
+    private static final long MAX_ELAPSED_NANOS = 250_000_000L;
+    private static final int MAX_UPDATES_PER_TICK = 5;
 
-    public final int gameWidth = GAME_WIDTH;
-    public final int gameHeight = GAME_HEIGHT;
-    public final int tileSize = TILE_SIZE;
+    private final KeyHandler keyHandler = new KeyHandler();
+    private final MouseHandler mouseHandler = new MouseHandler();
 
-    private final BufferedImage tempScreen;
-    private final Graphics2D g2;
-    private final KeyHandler keyH;
-    private final MouseHandler mouseH;
+    private final Timer gameTimer;
+
     private Player player;
+
+    // Danh sách quái vật
     private final List<Monster> monsters = new ArrayList<>();
-    private Thread gameThread;
-    private volatile boolean running;
+
+    // Bộ đếm thời gian cập nhật game
+    private long previousTickNanos;
+    private long accumulatedNanos;
 
     public GamePanel() {
         setPreferredSize(new Dimension(GAME_WIDTH, GAME_HEIGHT));
         setBackground(Color.BLACK);
         setDoubleBuffered(true);
-
-        keyH = new KeyHandler();
-        addKeyListener(keyH);
         setFocusable(true);
 
-        mouseH = new MouseHandler();
-        addMouseListener(mouseH);
-        addMouseMotionListener(mouseH);
+        addKeyListener(keyHandler);
+        addFocusListener(keyHandler);
+        addMouseListener(mouseHandler);
+        addMouseMotionListener(mouseHandler);
+        addFocusListener(mouseHandler);
 
-        tempScreen = new BufferedImage(GAME_WIDTH, GAME_HEIGHT, BufferedImage.TYPE_INT_ARGB);
-        g2 = tempScreen.createGraphics();
+        gameTimer = new Timer(1000 / FPS, event -> tick());
+        gameTimer.setCoalesce(true);
     }
 
+    // Khởi tạo game
     public void setupGame() {
-        player = new Player(this, keyH, mouseH);
-        // Tạo các quái vật với tốc độ và HP riêng
-        //vd monsters.add(new Slime(this, player, 300, 200));
+        player = new Player(keyHandler);
+
+        monsters.clear();
+
+        // Tạo quái (phải tạo sau khi đã có player)
+        /*monsters.add(new Orc(this, player, 600, 250));
+        monsters.add(new Orc(this, player, 750, 120));
+        monsters.add(new Slime(this, player, 300, 200));*/
+        //monsters.add(new Skeleton(this, player, 100, 200));
+        //monsters.add(new Flyeye(this, player, 100, 200));
+        //monsters.add(new Necromancer(this, player, 100, 200));
+        //monsters.add(new BringerOfDeath(this, player, 300, 500));
+        /*monsters.add(new Golem1(this, player, 300, 500));
+        monsters.add(new Shardsoul(this, player, 100, 200));
+        monsters.add(new Worm(this, player, 100, 200));*/
         
+        
+        
+        
+        monsters.add(new Goblin(this, player, 500, 200));
+        
+        
+        
+        
+    
+
+
+        
+        
+
+       
+        
+        // Zombie:
+        // monsters.add(new Zombie(this, player, 600, 250));
+
+        // Nếu dùng Monster thông thường:
+        // monsters.add(new Monster(this, player, 300, 200, 2));
     }
-    public void startGameThread() {
-        if (running) {
-            return;
-        }
-        running = true;
-        gameThread = new Thread(this, "game-loop");
-        gameThread.start();
+
+    // Cho phép Player / đạn truy cập danh sách quái để gây sát thương
+    // Ví dụ: for (Monster m : gp.getMonsters()) m.takeDamage(10);
+    public List<Monster> getMonsters() {
+        return monsters;
     }
 
-    @Override
-    public void run() {
-        final long frameTime = 1_000_000_000L / FPS;
-        long nextFrame = System.nanoTime();
+    // Đẩy các quái đang chồng lên nhau ra xa, để chúng không dồn thành một
+    private void separateMonsters() {
 
-        while (running) {
-            update();
-            drawToTempScreen();
-            drawToWindow();
+        // Khoảng cách tối thiểu giữa tâm hai quái (tăng nếu muốn thưa hơn)
+        double minDistance = TILE_SIZE * 0.5;
 
-            nextFrame += frameTime;
-            long sleepTime = nextFrame - System.nanoTime();
-            if (sleepTime > 0) {
-                try {
-                    Thread.sleep(sleepTime / 1_000_000L, (int) (sleepTime % 1_000_000L));
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    running = false;
+        for (int i = 0; i < monsters.size(); i++) {
+
+            Monster a = monsters.get(i);
+
+            if (a.state == MonsterState.DEAD) {
+                continue;
+            }
+
+            for (int j = i + 1; j < monsters.size(); j++) {
+
+                Monster b = monsters.get(j);
+
+                if (b.state == MonsterState.DEAD) {
+                    continue;
                 }
-            } else {
-                nextFrame = System.nanoTime();
+
+                double dx = b.x - a.x;
+                double dy = b.y - a.y;
+                double distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance >= minDistance) {
+                    continue;
+                }
+
+                double nx;
+                double ny;
+
+                if (distance < 0.001) {
+                    // Trùng hẳn một vị trí: chọn hướng đẩy khác nhau cho mỗi cặp
+                    double angle = (i + 1) * 2.4 + j;
+                    nx = Math.cos(angle);
+                    ny = Math.sin(angle);
+                    distance = 0;
+                } else {
+                    nx = dx / distance;
+                    ny = dy / distance;
+                }
+
+                // Mỗi quái lùi ra một nửa phần chồng lên nhau
+                double push = (minDistance - distance) / 2.0;
+
+                int pushX = (int) Math.round(nx * push);
+                int pushY = (int) Math.round(ny * push);
+
+                // Đảm bảo luôn nhích ít nhất 1 pixel
+                if (pushX == 0 && pushY == 0) {
+                    if (Math.abs(nx) >= Math.abs(ny)) {
+                        pushX = nx >= 0 ? 1 : -1;
+                    } else {
+                        pushY = ny >= 0 ? 1 : -1;
+                    }
+                }
+
+                a.x -= pushX;
+                a.y -= pushY;
+                b.x += pushX;
+                b.y += pushY;
+
+                slideAroundPlayer(a, b, i, j);
             }
         }
     }
 
-    private void update() {
-        if (player != null) {
-            player.update();
+    // Quái đứng sau (xa player hơn) trượt sang bên để đi vòng, không bị kẹt
+    // xếp hàng ngay sau lưng quái đứng trước
+    private void slideAroundPlayer(Monster a, Monster b, int indexA, int indexB) {
+
+        if (player == null) {
+            return;
         }
-        for (Monster monster : monsters) {
-            monster.update();
+
+        double distA = Math.hypot(player.getX() - a.x, player.getY() - a.y);
+        double distB = Math.hypot(player.getX() - b.x, player.getY() - b.y);
+
+        Monster back = distA > distB ? a : b;
+        int backIndex = distA > distB ? indexA : indexB;
+
+        // Chỉ quái đang đuổi mới đi vòng, quái đang đánh thì đứng yên
+        if (back.state != MonsterState.CHASE) {
+            return;
         }
+
+        double toPlayerX = player.getX() - back.x;
+        double toPlayerY = player.getY() - back.y;
+        double length = Math.hypot(toPlayerX, toPlayerY);
+
+        if (length < 0.001) {
+            return;
+        }
+
+        // Hướng vuông góc với hướng tới player; mỗi quái luôn trượt cùng một bên
+        double sideX = -toPlayerY / length;
+        double sideY = toPlayerX / length;
+        int side = (backIndex % 2 == 0) ? 1 : -1;
+
+        back.x += (int) Math.round(sideX * 2 * side);
+        back.y += (int) Math.round(sideY * 2 * side);
     }
 
-    private void drawToTempScreen() {
-        g2.setColor(Color.BLACK);
-        g2.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-        if (player != null) {
-            player.draw(g2);
+    // Bắt đầu vòng lặp game
+    public void startGameLoop() {
+        if (gameTimer.isRunning()) {
+            return;
         }
-        for (Monster monster : monsters) {
-            monster.draw(g2);
-        }
+
+        previousTickNanos = System.nanoTime();
+        accumulatedNanos = 0;
+
+        gameTimer.start();
     }
 
-    private void drawToWindow() {
+    // Dừng vòng lặp game
+    public void stopGameLoop() {
+        gameTimer.stop();
+    }
+
+    // Cập nhật trạng thái game
+    private void tick() {
+        long now = System.nanoTime();
+
+        long elapsed = Math.min(
+            now - previousTickNanos,
+            MAX_ELAPSED_NANOS
+        );
+
+        previousTickNanos = now;
+        accumulatedNanos += Math.max(0, elapsed);
+
+        int updates = 0;
+
+        while (accumulatedNanos >= UPDATE_NANOS
+                && updates < MAX_UPDATES_PER_TICK) {
+
+            // Cập nhật nhân vật
+            if (player != null) {
+                player.update();
+            }
+
+            // Cập nhật quái vật
+            for (Monster monster : monsters) {
+                monster.update();
+            }
+
+            // Đẩy các quái đang chồng lên nhau ra xa
+            separateMonsters();
+
+            // Xóa quái vật sau khi hoàn tất hiệu ứng chết.
+            // Cần có hàm isRemovalReady() trong Monster.java.
+            monsters.removeIf(Monster::isRemovalReady);
+
+            accumulatedNanos -= UPDATE_NANOS;
+            updates++;
+        }
+
+        if (updates == MAX_UPDATES_PER_TICK
+                && accumulatedNanos >= UPDATE_NANOS) {
+            accumulatedNanos %= UPDATE_NANOS;
+        }
+
         repaint();
     }
 
+    // Vẽ nhân vật và quái vật
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
-        graphics.drawImage(tempScreen, 0, 0, getWidth(), getHeight(), null);
+
+        Graphics2D drawing = (Graphics2D) graphics.create();
+
+        try {
+            // Vẽ Player trước
+            if (player != null) {
+                player.draw(drawing);
+            }
+
+            // Vẽ các quái vật
+            for (Monster monster : monsters) {
+                monster.draw(drawing);
+            }
+
+        } finally {
+            drawing.dispose();
+        }
     }
 }
