@@ -1,14 +1,12 @@
 package Main;
 
 import entity.Player;
-import entity.Tengu;
-import entity.BigMinotaur;
-import entity.Goblin;
-import entity.Kitsune;
+import entity.Valentine;
+import entity.ValentineTest;
+import entity.KingLion;
 import entity.Monster;
 import entity.MonsterState;
-import entity.Omukade;
-import entity.Orc;
+
 
 //import entity.BringerOfDeath;
 /*import entity.Orc;
@@ -105,7 +103,7 @@ public class GamePanel extends JPanel {
         
         
         
-        monsters.add(new Goblin(this, player, 500, 200));
+        monsters.add(new KingLion(this, player, 500, 200));
         
         
         

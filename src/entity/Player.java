@@ -222,6 +222,21 @@ public class Player {
             System.out.println("Khiên đã kích hoạt!");
         }
     }
+    // đẩy lùi 
+    public void knockback(int dx, int dy) {
+        x = Math.max(0, x + dx);
+        y = Math.max(0, y + dy);
+    }
+    //stun 
+    private long stunUntil = 0;
+
+    public void stun(long ms) {
+        stunUntil = Math.max(stunUntil, System.currentTimeMillis() + ms);
+    }
+
+    public boolean isStunned() {
+        return System.currentTimeMillis() < stunUntil;
+    }
 
     // ===== Lấy tọa độ Player =====
     public double getX() {
