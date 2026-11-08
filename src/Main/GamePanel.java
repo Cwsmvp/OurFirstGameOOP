@@ -1,9 +1,34 @@
 package Main;
 
+import entity.BigMinotaur;
+import entity.BringerOfDeath;
+import entity.Centaur;
+import entity.DarkElf;
+import entity.Flyeye;
+import entity.Goblin;
+import entity.Golem1;
+import entity.Gollux;
+import entity.KingLion;
+import entity.KingOni;
+import entity.Kitsune;
+import entity.Knight;
+import entity.Minotaur;
 import entity.Monster;
 import entity.MonsterState;
+import entity.Necromancer;
+import entity.Ninja;
+import entity.Omukade;
+import entity.Oni;
+import entity.Orc;
 import entity.Player;
+import entity.Shardsoul;
+import entity.Skeleton;
+import entity.Slime;
 import entity.StoneGolem;
+import entity.Tengu;
+import entity.Valentine;
+import entity.ValentineTest;
+import entity.Worm;
 import state.GameStateManager;
 
 import java.util.ArrayList;
@@ -90,8 +115,11 @@ public class GamePanel extends JPanel {
 
         monsters.clear();
 
-        monsters.add(new StoneGolem(this, player, 350, 400));
+        
+        monsters.add(new BringerOfDeath(this, player, 350, 400));
 
+        
+      
         // Ví dụ thêm quái khác:
         // monsters.add(new KingLion(this, player, 500, 200));
         // monsters.add(new Monster(this, player, 300, 200, 2));

@@ -492,7 +492,7 @@ public class Valentine extends Monster {
     // ==========================================
 
     private static final long IDLE_FRAME_MS = 150;
-    private static final long WALK_FRAME_MS = 90;
+    private static final long WALK_FRAME_MS = 70;
     private static final long ATTACK_FRAME_MS = 55;
     // Nhịp frame khi lao (nhỏ = nhanh). 10 frame chạy hết trong ~300ms,
     // nếu chưa hết quãng đường thì tự chạy lại từ frame đầu.
@@ -553,8 +553,16 @@ public class Valentine extends Monster {
     private static final long CHARGE_COOLDOWN_MS = 6000;
     private static final long CHARGE_WINDUP_MS = 300;
     private static final long CHARGE_RECOVER_MS = 450;
-    private static final double CHARGE_MIN_DIST = ATTACK_1_REACH + TILE * 0.5;
-    private static final double CHARGE_MAX_DIST = TILE * 10;
+    // Chỉ húc khi Player còn khá xa (để Boss kịp chạy Walk trước)
+    private static final double CHARGE_MIN_DIST = TILE * 4.5;
+    private static final double CHARGE_MAX_DIST = TILE * 9;
+
+    // Sau khi phát hiện Player, Boss đuổi ít nhất chừng này ms mới được húc
+    private static final long CHARGE_AFTER_AGGRO_MS = 2000;
+
+    // Tầm phát hiện Player (Monster mặc định chỉ 200px nên Boss
+    // thấy Player là húc/đánh luôn, gần như không kịp chạy Walk)
+    private static final double AGGRO_RANGE = TILE * 12;
     private static final double CHARGE_MAX_TRAVEL = TILE * 12;
     private static final double CHARGE_SPEED = 12;             // pixel / tick
     private static final double CHARGE_HIT_RADIUS = TILE * 1.2;
@@ -1075,9 +1083,31 @@ public class Valentine extends Monster {
 
     private void updateFree(long now) {
 
-        // Chưa phát hiện Player / đang khựng: để Monster xử lý
-        if (state == MonsterState.IDLE
-                || state == MonsterState.HURT) {
+        // Chưa phát hiện Player: tự kiểm tra với tầm phát hiện rộng hơn
+        if (state == MonsterState.IDLE) {
+
+            faceTarget();
+
+            double d = Math.hypot(
+                    playerCenterX() - centerX(),
+                    playerCenterY() - centerY()
+            );
+
+            if (d <= AGGRO_RANGE) {
+
+                state = MonsterState.CHASE;
+
+                nextChargeTime = Math.max(
+                        nextChargeTime,
+                        now + CHARGE_AFTER_AGGRO_MS
+                );
+            }
+
+            return;
+        }
+
+        // Đang khựng: để Monster xử lý (hết khựng thì tự về CHASE)
+        if (state == MonsterState.HURT) {
 
             super.update();
             updateSide();
