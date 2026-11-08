@@ -2,8 +2,6 @@ package entity;
 
 import Main.GamePanel;
 import Main.KeyHandler;
-import entity.weapons.Bow;
-import entity.weapons.Weapon;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -19,8 +17,7 @@ public class Player {
     // ===== Cấu hình animation =====
     private static final int FRAME_SIZE = 32;
     private static final int FRAME_COUNT = 4;
-    private static final int ANIMATION_TICKS = 12;
-
+    private static final double ANIMATION_SECONDS = 0.2;
     private static final double WALK_SPEED = 4;
     private static final double RUN_SPEED = 6;
 
@@ -30,14 +27,13 @@ public class Player {
 
     public static final int MAX_SHIELD = MAX_HP / 2;
     public int shield = MAX_SHIELD;
+    private double incomingDamageReduction;
 
     private boolean firstShieldActivated = false;
     private BufferedImage shieldImage;
 
     // ===== Các thành phần của nhân vật =====
     private final KeyHandler keyHandler;
-    private final Weapon weapon;
-
     private final BufferedImage[][] idleFrames;
     private final BufferedImage[][] walkFrames;
 
@@ -46,8 +42,7 @@ public class Player {
 
     private Facing facing = Facing.DOWN;
     private boolean moving;
-
-    private int animationTicks;
+    private double animationTime;
     private int animationFrame;
 
     // ===== Khởi tạo Player =====
@@ -57,8 +52,6 @@ public class Player {
         idleFrames = loadFrames("/player/Idle.png");
         walkFrames = loadFrames("/player/Walk.png");
         shieldImage = loadShieldImage();
-
-        weapon = new Bow(GamePanel.TILE_SIZE);
     }
 
     // ===== Tải ảnh khiên =====
@@ -145,33 +138,27 @@ public class Player {
         );
     }
 
-    // ===== Cập nhật di chuyển và animation =====
-    public void update() {
-        int horizontal =
-                (keyHandler.isRightPressed() ? 1 : 0)
-                - (keyHandler.isLeftPressed() ? 1 : 0);
+    public void update(double deltaSeconds) {
+        update(deltaSeconds, 1.0);
+    }
 
-        int vertical =
-                (keyHandler.isDownPressed() ? 1 : 0)
-                - (keyHandler.isUpPressed() ? 1 : 0);
-
+    public void update(double deltaSeconds, double movementSpeedMultiplier) {
+        int horizontal = (keyHandler.isRightPressed() ? 1 : 0) - (keyHandler.isLeftPressed() ? 1 : 0);
+        int vertical = (keyHandler.isDownPressed() ? 1 : 0) - (keyHandler.isUpPressed() ? 1 : 0);
         boolean nextMoving = horizontal != 0 || vertical != 0;
 
         if (nextMoving != moving) {
             animationFrame = 0;
-            animationTicks = 0;
+            animationTime = 0;
         }
 
         moving = nextMoving;
 
         if (moving) {
-            double speed = keyHandler.isRunPressed()
-                    ? RUN_SPEED : WALK_SPEED;
-
+            double speed = (keyHandler.isRunPressed() ? RUN_SPEED : WALK_SPEED) * movementSpeedMultiplier;
             double length = Math.hypot(horizontal, vertical);
-
-            x += horizontal / length * speed;
-            y += vertical / length * speed;
+            x += horizontal / length * speed * deltaSeconds * 60.0;
+            y += vertical / length * speed * deltaSeconds * 60.0;
         }
 
         // Xác định hướng nhìn
@@ -189,20 +176,25 @@ public class Player {
             }
         }
 
-        // Chuyển frame animation
-        animationTicks++;
-
-        if (animationTicks >= ANIMATION_TICKS) {
+        animationTime += deltaSeconds;
+        if (animationTime >= ANIMATION_SECONDS) {
             animationFrame = (animationFrame + 1) % FRAME_COUNT;
-            animationTicks = 0;
+            animationTime %= ANIMATION_SECONDS;
         }
     }
 
     // ===== Xử lý sát thương =====
+    public void setIncomingDamageReduction(double fraction) {
+        incomingDamageReduction = Math.max(0, Math.min(1, fraction));
+    }
+
     public void takeDamage(int damage) {
         if (damage <= 0 || hp <= 0) {
             return;
         }
+
+        damage = (int) Math.ceil(damage * (1 - incomingDamageReduction));
+        if (damage <= 0) return;
 
         // Khiên hấp thụ sát thương trước
         int absorbedDamage = Math.min(shield, damage);
@@ -247,6 +239,12 @@ public class Player {
         return y;
     }
 
+    /** Position changes caused by a skill must go through WielderControl. */
+    public void moveTo(double x, double y) {
+        this.x = x;
+        this.y = y;
+    }
+
     public Facing getFacing() {
         return facing;
     }
@@ -270,7 +268,7 @@ public class Player {
         return idleFrames[facing.spriteColumn()][animationFrame];
     }
 
-    // ===== Vẽ khiên, nhân vật và vũ khí =====
+    // ===== Vẽ khiên và nhân vật =====
     public void draw(Graphics2D graphics) {
         int tileSize = GamePanel.TILE_SIZE;
         int drawSize = tileSize + 28;
@@ -324,12 +322,5 @@ public class Player {
             );
         }
 
-        // 3. Vẽ vũ khí trên cùng
-        weapon.draw(
-            graphics,
-            centerX,
-            centerY,
-            facing
-        );
     }
 }

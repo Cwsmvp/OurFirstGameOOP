@@ -2,28 +2,26 @@
 
 ## Project Structure & Module Organization
 
-This is a Java Swing game. `src/Main/` contains the entry point (`Main.java`), game loop, and input handlers. `src/entity/Player.java` contains the player; `src/entity/weapons/` contains `Bow` and its `Weapon` base class. Keep each class in the directory matching its declared package. `res/` holds game sprites; `test/` holds plain Java checks. `Ninja Adventure - Asset Pack/` is the upstream art and audio collection; keep its `LICENSE.txt` with those assets. `fileloi/` contains project notes. No build tool is configured.
+This is a pure Java Swing/AWT game with no build tool. `src/Main/` contains the launcher, fixed-step game loop, and input handlers. `src/entity/Player.java` owns movement, facing, and character animation; it must not instantiate or render weapons. `src/state/PlayState.java` connects player/combat state to `entity.weapons.WeaponManager`. `src/entity/weapons/` contains `Weapon`, `WeaponManager`, `WeaponCatalog`, `WeaponResources`, and per-weapon classes. `src/entity/skill/Skill.java` owns shared skill timing/state; weapon-specific skills may remain inner classes when they use their weapon's private state. `src/entity/combat/` contains hitboxes, damage/status, projectile, effect, wielder interfaces, and the target dummy. `res/data/weapons/*.properties` configures weapon class/slot/name and tuning; sprites and effects live under `res/Weapons/`. No test source directory is currently checked in. `Ninja Adventure - Asset Pack/` is upstream art/audio; retain its `LICENSE.txt`.
 
 ## Build, Test, and Development Commands
 
-Run these PowerShell commands from the repository root with a JDK installed:
+Run from the repository root with a JDK installed. `run.ps1` compiles all Java sources and starts the game; `-BuildOnly` compiles without opening the window:
 
 ```powershell
-javac -encoding UTF-8 -d out (Get-ChildItem src -Recurse -Filter *.java).FullName
-java -cp "out;res" Main.Main
-javac -encoding UTF-8 -cp "out;res" -d out (Get-ChildItem test -Recurse -Filter *.java).FullName
-java -cp "out;res" S2GameTest
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1 -BuildOnly
 ```
 
-The first command compiles sources into the ignored `out/` directory; the second launches the game. The last two compile and run the S2 checks. Run from the root with `res/` on the classpath so sprites load.
+If the local PowerShell execution policy permits it, `.\run.ps1` is equivalent to the first command. Builds go to ignored `out/`; launch from the repository root so `res/` can load sprites and weapon properties.
 
 ## Coding Style & Naming Conventions
 
-Use four spaces for indentation and follow the existing Java brace style. Name classes in `PascalCase`, methods and fields in `camelCase`, and constants in `UPPER_SNAKE_CASE`. Match the existing package names exactly, including the capitalized `Main` package. Use explicit imports and keep image paths consistent with the case of files in `res/`. No formatter or linter is configured; keep changes consistent with nearby code.
+Use four spaces for indentation and follow the existing Java brace style. Name classes in `PascalCase`, methods and fields in `camelCase`, and constants in `UPPER_SNAKE_CASE`. Match package names exactly, including capitalized `Main`. Use explicit imports and match `res/` path casing. Keep weapon input/update/draw flow in `WeaponManager`; weapons should consume `Wielder` and `CombatContext`, not reach into `Player` or `GamePanel`. Add a weapon by implementing `Weapon` and adding a `res/data/weapons/*.properties` entry with a unique slot; do not add another per-weapon branch to `Player` or `GamePanel`. Preserve existing controls and timing unless a behavior change is explicitly requested or fixes a documented bug. No formatter or linter is configured.
 
 ## Testing Guidelines
 
-No test framework or coverage threshold is configured. `test/S2GameTest.java` checks movement, animation, focus handling, and bow facing. Compile and run it before submitting changes, then launch the game to inspect affected visuals and input manually. Name new test classes `*Test.java`.
+No test framework or test source files are currently checked in. Verify source changes by running `run.ps1`; if tests are added later, keep them as plain Java checks under `test/` and document their invocation here.
 
 ## Commit & Pull Request Guidelines
 

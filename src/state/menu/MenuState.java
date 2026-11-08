@@ -1,7 +1,6 @@
 package state.menu;
 
 import state.GameStateManager;
-import state.PlayState;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -10,8 +9,7 @@ public class MenuState extends MenuScreen {
 
     public MenuState(GameStateManager gsm) {
         super(gsm);
-        addButton(658, 322, 246, 46, "VÀO GAME", true,
-                () -> gsm.changeState(new PlayState(gsm)));
+        addButton(658, 322, 246, 46, "BẮT ĐẦU", true, gsm.gp::startGame);
         addButton(658, 380, 246, 46, "CÀI ĐẶT", false,
                 () -> gsm.changeState(new SettingsState(gsm, this)));
         addButton(658, 438, 246, 46, "THOÁT GAME", false, gsm.gp::quitGame);

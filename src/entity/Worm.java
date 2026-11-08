@@ -133,8 +133,6 @@ public class Worm extends Monster {
     private static final double FIREBALL_MAX_DISTANCE = GamePanel.TILE_SIZE * 8;
     private static final double FIREBALL_HIT_RADIUS = GamePanel.TILE_SIZE * 0.45;
 
-    private final int chaseSpeed;
-
     // Chu kỳ tấn công đang chạy (để mỗi chu kỳ chỉ bắn một quả)
     private long lastFiredCycle = -1;
 
@@ -187,9 +185,7 @@ public class Worm extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
-
-        // Cùng công thức với Monster: tốc độ đuổi = tốc độ cơ bản + 2
-        this.chaseSpeed = Math.max(1, speed) + 2;
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         // Một chu kỳ tấn công = đúng một vòng animation Attack
         this.attackCooldown = ATTACK_COUNT * ATTACK_FRAME_MS;
@@ -599,6 +595,10 @@ public class Worm extends Monster {
 
         // ATTACK do Worm tự xử lý (bắn cầu lửa), không dùng đòn đánh trực tiếp của Monster
         if (state == MonsterState.ATTACK) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                return;
+            }
 
             updateAttack(now);
             updateSide();

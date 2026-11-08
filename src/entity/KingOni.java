@@ -269,6 +269,7 @@ public class KingOni extends Monster {
     ) {
 
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.kingOniBaseSpeed = Math.max(1, speed);
 

@@ -159,6 +159,7 @@ public class BringerOfDeath extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.attackCooldown = 1000;
         this.spellDamage = damage * 2;
@@ -525,6 +526,11 @@ public class BringerOfDeath extends Monster {
 
         // Đang ẩn: không di chuyển, không đánh, chờ spell kết thúc
         if (vanished) {
+            return;
+        }
+
+        if (casting && updateCombatEffects(FRAME_MS / 1000.0)) {
+            cancelCast();
             return;
         }
 

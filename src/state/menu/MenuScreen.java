@@ -65,7 +65,7 @@ public abstract class MenuScreen extends GameState {
     }
 
     @Override
-    public void update() {
+    public void update(double deltaSeconds) {
         if (gsm.gp.isMenuEffectsEnabled()) {
             ticks = (ticks + 1) % 21600;
         }
