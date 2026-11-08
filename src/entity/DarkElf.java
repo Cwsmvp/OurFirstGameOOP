@@ -207,9 +207,6 @@ public class DarkElf extends Monster {
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<Impact> impacts = new ArrayList<>();
 
-    // Monster giữ chaseSpeed ở dạng private nên lưu lại bản riêng
-    private final int chaseSpeedValue;
-
     // DarkElf đang quay sang trái hay phải
     private boolean facingLeft = false;
 
@@ -232,8 +229,7 @@ public class DarkElf extends Monster {
     ) {
 
         super(gp, player, x, y, speed, maxHp, damage);
-
-        this.chaseSpeedValue = Math.max(1, speed) + 2;
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         // Thời gian choáng
         this.hurtDuration = HURT_TIME_MS;
@@ -476,10 +472,14 @@ public class DarkElf extends Monster {
             // Phát hiện Player trong tầm niệm phép
             if (distanceToPlayer() <= CAST_RANGE) {
                 state = MonsterState.CHASE;
-                speed = chaseSpeedValue;
+                speed = chaseSpeed;
             }
 
         } else if (state == MonsterState.ATTACK) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                return;
+            }
 
             // Monster.attackPlayer() là private và đánh ngay lập tức nên
             // DarkElf tự xử lý đòn niệm phép để cầu phép bay ra đúng lúc
@@ -487,7 +487,7 @@ public class DarkElf extends Monster {
 
         } else {
 
-            // CHASE, HURT: dùng AI của Monster. Bị đánh thì ngắt phép đang niệm
+            // Dùng AI chung khi không niệm; sát thương thường không ngắt cast.
             attacking = false;
             super.update();
         }
@@ -507,7 +507,7 @@ public class DarkElf extends Monster {
             // Player chạy quá xa thì quay lại đuổi
             if (distanceToPlayer() > ATTACK_LEAVE_RANGE) {
                 state = MonsterState.CHASE;
-                speed = chaseSpeedValue;
+                speed = chaseSpeed;
                 return;
             }
 

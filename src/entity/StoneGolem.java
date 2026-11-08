@@ -48,8 +48,7 @@ public class StoneGolem extends Monster {
      *   - Hướng PHẢI : dùng nguyên frame gốc
      *   - Hướng TRÁI : lật ngang các frame (làm lúc tải)
      *
-     * Golem lơ lửng: thân thon nhọn ở dưới và cách "mặt đất" khoảng 23 px,
-     * mặt đất là dòng 93 của ô (đáy đống đá khi chết).
+     * Tâm phần pixel nhìn thấy được căn vào tâm collider đỏ.
      */
 
     private static final String SPRITE_FOLDER = "Monster/StoneGolem";
@@ -89,9 +88,9 @@ public class StoneGolem extends Monster {
 
     // Vị trí trong frame đã cắt (tức tọa độ ô trừ đi CROP):
     //   ANCHOR_X : cột giữa thân (cột 48 của ô)
-    //   GROUND_Y : dòng mặt đất (dòng 93 của ô)
+    //   GROUND_Y : điểm neo dọc để tâm phần sprite nhìn thấy trùng tâm collider
     private static final int ANCHOR_X = 48 - CROP_X;
-    private static final int GROUND_Y = 93 - CROP_Y;
+    private static final int GROUND_Y = 30;
 
     // Tính theo pixel sprite gốc, đo từ ANCHOR_X và từ mặt đất:
     //   Tinh thể (nơi phát laser): lệch +3 ngang, cao 59 px
@@ -381,6 +380,7 @@ public class StoneGolem extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(SLOW_CHASE_SPEED);
 
         this.deathAnimationDuration =
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
@@ -1128,6 +1128,51 @@ public class StoneGolem extends Monster {
         return action == Action.IMMUNE;
     }
 
+    @Override
+    protected long now() { return System.currentTimeMillis(); }
+
+    @Override public boolean crowdControlImmune() { return isCrowdControlImmune(); }
+
+    @Override public double aimX() {
+        BufferedImage frame = getCurrentFrame();
+        int anchor = facingLeft
+                ? frame.getWidth() - (int) Math.round((ANCHOR_X + 1) * DRAW_SCALE)
+                : (int) Math.round(ANCHOR_X * DRAW_SCALE);
+        return bodyCenterX() - anchor + CROP_SIZE * DRAW_SCALE / 2.0;
+    }
+
+    @Override public double aimY() {
+        return groundScreenY() - GROUND_Y * DRAW_SCALE + CROP_SIZE * DRAW_SCALE / 2.0;
+    }
+
+    @Override
+    protected int getModelWidth() { return (int) Math.round(CROP_SIZE * DRAW_SCALE); }
+
+    @Override
+    protected int getModelDrawX() {
+        BufferedImage frame = getCurrentFrame();
+        int anchor = facingLeft
+                ? frame.getWidth() - (int) Math.round((ANCHOR_X + 1) * DRAW_SCALE)
+                : (int) Math.round(ANCHOR_X * DRAW_SCALE);
+        return (int) Math.round(bodyCenterX() - anchor);
+    }
+
+    @Override
+    protected int getModelDrawY() {
+        return (int) Math.round(groundScreenY() - GROUND_Y * DRAW_SCALE);
+    }
+
+    @Override
+    protected int getHealthBarY(int barHeight) {
+        return getModelDrawY() - barHeight - 4 + getHpBarOffsetY();
+    }
+
+    @Override
+    public boolean isRemovalReady() {
+        return state == MonsterState.DEAD
+                && System.currentTimeMillis() - deathStartTime >= deathAnimationDuration;
+    }
+
     // ==========================================
     // 14B. SÁT THƯƠNG KHI ARMED
     // ==========================================
@@ -1167,12 +1212,14 @@ public class StoneGolem extends Monster {
             return;
         }
 
-        // Đang làm một hành động: đứng yên, không bị ngắt
+        if (updateCombatEffects(FRAME_MS / 1000.0)) return;
+
         if (action != Action.NONE) {
             updateAction(now);
             return;
         }
 
+        // Đang làm một hành động: đứng yên, không bị ngắt
         // Máu tụt qua mốc thì co lại thành khối đá
         if (shouldStartImmune()) {
             startAction(Action.IMMUNE, now);
@@ -1199,7 +1246,7 @@ public class StoneGolem extends Monster {
             }
         } else {
             // Phát hiện Player, đuổi theo (nhanh hơn tốc độ cơ bản) nằm trong Monster
-            super.update();
+            super.updateBehavior();
         }
 
         updateSide();

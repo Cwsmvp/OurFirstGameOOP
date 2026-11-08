@@ -28,8 +28,8 @@ public class GameStateManager {
         gp.setCursor(Cursor.getDefaultCursor());
     }
 
-    public void update() {
-        currentState.update();
+    public void update(double deltaSeconds) {
+        currentState.update(deltaSeconds);
     }
 
     public void draw(Graphics2D g2) {

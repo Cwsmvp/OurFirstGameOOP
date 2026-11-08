@@ -1,21 +1,26 @@
 package entity.weapons;
 
-import entity.Facing;
-
+import entity.combat.Wielder;
+import entity.combat.CombatContext;
+import entity.skill.Skill;
 import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
+import java.util.List;
 
-/** Vũ khí được vẽ theo hướng mặt của người chơi. */
+/** Independent combat actor. It receives a read-only view of its wielder. */
 public abstract class Weapon {
-    protected final int tileSize;
-    protected BufferedImage sprite;
-    protected String name;
-    protected int damage;
-    protected int attackSpeed;
-
-    protected Weapon(int tileSize) {
-        this.tileSize = tileSize;
-    }
-
-    public abstract void draw(Graphics2D graphics, int playerCenterX, int playerCenterY, Facing facing);
+    public abstract String name();
+    public abstract List<Skill> skills();
+    public abstract void update(double dt, Wielder wielder, CombatContext context);
+    public abstract void draw(Graphics2D g, Wielder wielder, CombatContext context);
+    public void drawUnder(Graphics2D g, Wielder wielder, CombatContext context) { }
+    /** Optional final weapon detail rendered above world effects. */
+    public void drawTop(Graphics2D g, Wielder wielder, CombatContext context) { }
+    /** Called before the play state is suspended. */
+    public void onPause(Wielder wielder, CombatContext context) { }
+    public abstract double energy();
+    public abstract double maxEnergy();
+    public abstract boolean cast(int slot, Wielder wielder);
+    public void debugFillEnergy() { }
+    public void onDamageDealt(double amount) { }
+    public void setBasicAttackHeld(boolean held) { }
 }

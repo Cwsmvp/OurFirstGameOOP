@@ -1,0 +1,237 @@
+package state;
+
+import Main.GamePanel;
+import entity.Player;
+import entity.skill.Skill;
+import entity.weapons.Weapon;
+
+import javax.imageio.ImageIO;
+import java.awt.AlphaComposite;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** Sprite-backed skill hub and player status bars. */
+final class CombatHud {
+    private static final int HUB_SOURCE_WIDTH = 2172;
+    private static final int HUB_SOURCE_HEIGHT = 724;
+    private static final int[] SLOT_X = {324, 744, 1160};
+    private static final int[] SLOT_WIDTH = {390, 390, 315};
+    private static final int SLOT_Y = 235;
+    private static final int SLOT_HEIGHT = 212;
+    private static final String[] KEYS = {"LMB", "Q", "R"};
+
+    private static final Rectangle LONG_BACKGROUND = new Rectangle(224, 151, 1724, 126);
+    private static final Rectangle LONG_FRAME = new Rectangle(224, 278, 1724, 130);
+    private static final Rectangle LONG_FILL = new Rectangle(400, 48, 1480, 66);
+    private static final Rectangle SHORT_BACKGROUND = new Rectangle(268, 536, 1050, 98);
+    private static final Rectangle SHORT_FRAME = new Rectangle(268, 632, 1050, 90);
+    private static final Rectangle SHORT_FILL = new Rectangle(370, 432, 850, 82);
+
+    private static final Color GOLD = new Color(255, 202, 104);
+    private static final Color WHITE = new Color(255, 248, 226);
+    private static final Color SHADOW = new Color(12, 8, 8, 205);
+    private static final Color COOLDOWN_SHADE = new Color(6, 7, 12, 178);
+    private static final Font BAR_FONT = new Font(Font.SERIF, Font.BOLD, 12);
+    private static final Font SLOT_FONT = new Font(Font.SERIF, Font.BOLD, 10);
+    private static final Font KEY_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 8);
+    private static final Font SMALL_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 9);
+
+    private final BufferedImage hub = load("/ui/skill_hub.png");
+    private final BufferedImage bars = load("/ui/player_bars.png");
+
+    void draw(Graphics2D g, Weapon weapon, Player player) {
+        int screenWidth = GamePanel.GAME_WIDTH;
+        int screenHeight = GamePanel.GAME_HEIGHT;
+        int hubWidth = 400;
+        int hubHeight = (int) Math.round(HUB_SOURCE_HEIGHT * hubWidth / (double) HUB_SOURCE_WIDTH);
+        int energyY = 48;
+        int hubY = screenHeight - hubHeight - 8;
+        drawPlayerBars(g, weapon, player, 8, energyY);
+        drawSkillHub(g, weapon, 8, hubY, hubWidth);
+        drawControlsHint(g, screenWidth);
+    }
+
+    private void drawPlayerBars(Graphics2D g, Weapon weapon, Player player, int hpY, int energyY) {
+        int x = 8;
+        int hpWidth = 300;
+        int hpHeight = 36;
+        double hpFraction = player == null ? 0 : clamp(player.hp / (double) Player.MAX_HP);
+        drawBar(g, LONG_BACKGROUND, LONG_FILL, LONG_FRAME, x, hpY, hpWidth, hpHeight, hpFraction);
+
+        String health = player == null ? "HP 0 / " + Player.MAX_HP
+                : "HP  " + player.hp + " / " + Player.MAX_HP;
+        if (player != null && player.shield > 0) health += "   +" + player.shield;
+        drawCenteredText(g, health, x + hpWidth / 2, hpY + 23, BAR_FONT, WHITE);
+
+        int energyX = x;
+        int energyWidth = 245;
+        int energyHeight = 24;
+        double energyFraction = weapon == null || weapon.maxEnergy() <= 0
+                ? 0 : clamp(weapon.energy() / weapon.maxEnergy());
+        drawBar(g, SHORT_BACKGROUND, SHORT_FILL, SHORT_FRAME,
+                energyX, energyY, energyWidth, energyHeight, energyFraction);
+        String energy = weapon == null ? "ULTI  0%"
+                : "ULTI  " + (int) Math.round(energyFraction * 100) + "%";
+        drawCenteredText(g, energy, energyX + energyWidth / 2, energyY + 17, SMALL_FONT, WHITE);
+    }
+
+    private void drawBar(Graphics2D g, Rectangle background, Rectangle fill, Rectangle frame,
+                         int x, int y, int width, int height, double fraction) {
+        drawRegion(g, bars, background, x, y, width, height);
+        int insetX = Math.max(18, width / 10);
+        int insetY = Math.max(5, height / 4);
+        int fillX = x + insetX;
+        int fillY = y + insetY;
+        int fillWidth = Math.max(0, width - insetX * 2);
+        int fillHeight = Math.max(1, height - insetY * 2);
+        int visibleWidth = (int) Math.round(fillWidth * fraction);
+        if (visibleWidth > 0 && bars != null) {
+            Rectangle oldClip = g.getClipBounds();
+            g.clipRect(fillX, fillY, visibleWidth, fillHeight);
+            drawRegion(g, bars, fill, fillX, fillY, fillWidth, fillHeight);
+            g.setClip(oldClip);
+        }
+        drawRegion(g, bars, frame, x, y, width, height);
+    }
+
+    private void drawSkillHub(Graphics2D g, Weapon weapon, int x, int y, int width) {
+        if (weapon == null || hub == null) return;
+        double scale = width / (double) HUB_SOURCE_WIDTH;
+        int height = (int) Math.round(HUB_SOURCE_HEIGHT * scale);
+        RenderingHints oldHints = g.getRenderingHints();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g.drawImage(hub, x, y, width, height, null);
+        } finally {
+            g.setRenderingHints(oldHints);
+        }
+
+        g.setFont(SLOT_FONT);
+        drawCenteredText(g, weapon.name(), x + (int) (width * .45), y + (int) (height * .265), SLOT_FONT, GOLD);
+        int count = Math.min(3, weapon.skills().size());
+        for (int i = 0; i < count; i++) {
+            Skill skill = weapon.skills().get(i);
+            int sx = x + (int) Math.round(SLOT_X[i] * scale);
+            int sy = y + (int) Math.round(SLOT_Y * scale);
+            int sw = (int) Math.round(SLOT_WIDTH[i] * scale);
+            int sh = (int) Math.round(SLOT_HEIGHT * scale);
+            drawSkillSlot(g, skill, KEYS[i], sx, sy, sw, sh);
+        }
+    }
+
+    private void drawSkillSlot(Graphics2D g, Skill skill, String key,
+                               int x, int y, int width, int height) {
+        int pad = Math.max(4, width / 24);
+        int innerX = x + pad;
+        int innerY = y + pad;
+        int innerWidth = width - pad * 2;
+        int innerHeight = height - pad * 2;
+        g.setColor(new Color(18, 13, 12, 184));
+        g.fillRoundRect(innerX, innerY, innerWidth, innerHeight, 10, 10);
+
+        int badgeWidth = Math.max(34, key.length() * 9 + 12);
+        int badgeHeight = Math.max(18, height / 4);
+        int badgeX = x + (width - badgeWidth) / 2;
+        int badgeY = y + Math.max(5, height / 10);
+        g.setColor(new Color(63, 31, 18, 235));
+        g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 8, 8);
+        g.setColor(GOLD);
+        g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 8, 8);
+        drawCenteredText(g, key, badgeX + badgeWidth / 2, badgeY + badgeHeight - 5, KEY_FONT, WHITE);
+
+        String[] lines = wrapSkillName(skill.name(), Math.max(30, innerWidth - 12), g.getFontMetrics(SLOT_FONT));
+        FontMetrics metrics = g.getFontMetrics(SLOT_FONT);
+        int totalHeight = metrics.getHeight() * lines.length;
+        int textY = y + (int) (height * .73) - totalHeight / 2 + metrics.getAscent();
+        g.setFont(SLOT_FONT);
+        for (String line : lines) {
+            drawCenteredText(g, line, x + width / 2, textY, SLOT_FONT, WHITE);
+            textY += metrics.getHeight();
+        }
+
+        if (skill.cooldownFraction() > 0) {
+            int shadeHeight = (int) Math.round(innerHeight * clamp(skill.cooldownFraction()));
+            g.setColor(COOLDOWN_SHADE);
+            g.fillRoundRect(innerX, innerY + innerHeight - shadeHeight,
+                    innerWidth, shadeHeight, 8, 8);
+            String remaining = String.format("%.1f", skill.cooldownRemaining());
+            drawCenteredText(g, remaining, x + width / 2,
+                    y + height / 2 + g.getFontMetrics(KEY_FONT).getAscent() / 2,
+                    KEY_FONT, WHITE);
+        }
+    }
+
+    private String[] wrapSkillName(String value, int maxWidth, FontMetrics metrics) {
+        if (metrics.stringWidth(value) <= maxWidth) return new String[]{value};
+        String[] words = value.split("\\s+");
+        String first = "";
+        String second = "";
+        for (String word : words) {
+            String candidate = first.isEmpty() ? word : first + " " + word;
+            if (metrics.stringWidth(candidate) <= maxWidth || first.isEmpty()) first = candidate;
+            else second = second.isEmpty() ? word : second + " " + word;
+        }
+        return second.isEmpty() ? new String[]{first} : new String[]{first, second};
+    }
+
+    private void drawControlsHint(Graphics2D g, int screenWidth) {
+        String hint = "1–7 Đổi vũ khí  ·  F3 Hitbox  ·  F4 Nạp ulti";
+        Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 10);
+        Font oldFont = g.getFont();
+        g.setFont(font);
+        FontMetrics metrics = g.getFontMetrics();
+        int width = metrics.stringWidth(hint) + 16;
+        int x = screenWidth - width - 10;
+        int y = 10;
+        g.setColor(new Color(15, 11, 13, 170));
+        g.fillRoundRect(x, y, width, 22, 9, 9);
+        g.setColor(WHITE);
+        g.drawString(hint, x + 8, y + 15);
+        g.setFont(oldFont);
+    }
+
+    private void drawCenteredText(Graphics2D g, String text, int centerX, int baseline,
+                                  Font font, Color color) {
+        Font oldFont = g.getFont();
+        Color oldColor = g.getColor();
+        g.setFont(font);
+        FontMetrics metrics = g.getFontMetrics();
+        int x = centerX - metrics.stringWidth(text) / 2;
+        g.setColor(SHADOW);
+        g.drawString(text, x + 1, baseline + 1);
+        g.setColor(color);
+        g.drawString(text, x, baseline);
+        g.setFont(oldFont);
+        g.setColor(oldColor);
+    }
+
+    private void drawRegion(Graphics2D g, BufferedImage image, Rectangle source,
+                            int x, int y, int width, int height) {
+        if (image != null) {
+            g.drawImage(image, x, y, x + width, y + height,
+                    source.x, source.y, source.x + source.width, source.y + source.height, null);
+        }
+    }
+
+    private double clamp(double value) { return Math.max(0, Math.min(1, value)); }
+
+    private BufferedImage load(String resource) {
+        try (var stream = CombatHud.class.getResourceAsStream(resource)) {
+            if (stream != null) return ImageIO.read(stream);
+            Path path = Path.of("res", resource.substring(1));
+            if (Files.isRegularFile(path)) return ImageIO.read(path.toFile());
+        } catch (IOException ex) {
+            System.err.println("HUD image unavailable (" + resource + "): " + ex.getMessage());
+        }
+        return null;
+    }
+}

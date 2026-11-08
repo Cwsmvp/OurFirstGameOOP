@@ -124,6 +124,7 @@ public class Golem1 extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(SLOW_CHASE_SPEED);
 
         // Golem chậm, trâu, đánh đau
         this.attackCooldown = 1100;

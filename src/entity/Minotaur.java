@@ -138,6 +138,7 @@ public class Minotaur extends Monster {
     ) {
 
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         // Minotaur đánh chậm nhưng sát thương cao
         this.attackCooldown = 600;

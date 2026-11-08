@@ -137,7 +137,6 @@ public class Tengu extends Monster {
 
     // Attack 1: frame 0-5 lấy đà, 6-8 lao tới, frame 8 đấm trúng
     private static final long ATTACK1_FRAME_MS = 70;
-    private static final long ATTACK1_DASH_START_MS = 6 * ATTACK1_FRAME_MS;
     private static final long ATTACK1_IMPACT_MS = 8 * ATTACK1_FRAME_MS;
     private static final long ATTACK1_TOTAL_MS = ATTACK1.length * ATTACK1_FRAME_MS;
 
@@ -196,8 +195,6 @@ public class Tengu extends Monster {
     private static final double ATTACK_REACH = GamePanel.TILE_SIZE * 2.2;
 
     // Attack 1: lao tới cách Player bao nhiêu ô, lao xa tối đa bao nhiêu, tầm trúng đấm
-    private static final double DASH_STOP_GAP = 0.8;
-    private static final double DASH_MAX = GamePanel.TILE_SIZE * 3;
     private static final double PUNCH_RANGE = GamePanel.TILE_SIZE * 1.6;
     private static final long STUN_DURATION_MS = 1200;
 
@@ -325,9 +322,6 @@ public class Tengu extends Monster {
     private boolean landed = false;
 
     // Attack 1
-    private boolean dashPrepared = false;
-    private int dashStartX = 0;
-    private double dashDx = 0;
 
     // Lăn: điểm xuất phát, điểm đích (chỗ Player đứng lúc bắt đầu lăn), thời điểm lăn xong
     private int rollStartX = 0;
@@ -366,6 +360,7 @@ public class Tengu extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.hurtDuration = HURT.length * HURT_FRAME_MS;
         this.deathAnimationDuration =
@@ -578,7 +573,6 @@ public class Tengu extends Monster {
         switch (next) {
 
             case ATTACK1:
-                dashPrepared = false;
                 updateFacingDirection();
                 updateSide();
                 break;
@@ -734,38 +728,6 @@ public class Tengu extends Monster {
     // ----- Attack 1: lao tới đấm, gây choáng -----
 
     private void updateAttack1(long now, long elapsed) {
-
-        // Bắt đầu lao: tính quãng đường tới chỗ cách Player một khoảng nhỏ
-        if (!dashPrepared && elapsed >= ATTACK1_DASH_START_MS) {
-
-            dashPrepared = true;
-            dashStartX = x;
-
-            int dir = forward();
-
-            double toPlayer = getPlayer().getX() - x;
-            double move = toPlayer - dir * GamePanel.TILE_SIZE * DASH_STOP_GAP;
-
-            // Player đã ở sau lưng hoặc quá gần thì không lao
-            if (move * dir < 0) {
-                move = 0;
-            }
-
-            dashDx = Math.max(-DASH_MAX, Math.min(DASH_MAX, move));
-        }
-
-        if (dashPrepared) {
-
-            double p = (double) (elapsed - ATTACK1_DASH_START_MS)
-                    / (ATTACK1_IMPACT_MS - ATTACK1_DASH_START_MS);
-
-            p = Math.max(0, Math.min(1, p));
-
-            // Lao nhanh rồi chậm lại
-            double eased = 1 - (1 - p) * (1 - p);
-
-            x = (int) Math.round(dashStartX + dashDx * eased);
-        }
 
         // Frame đấm trúng
         if (!actionDone && elapsed >= ATTACK1_IMPACT_MS) {
@@ -1030,15 +992,7 @@ public class Tengu extends Monster {
             flyStage = stage;
         }
 
-        // Hurt chỉ chen vào khi đang rảnh và cách lần Hurt trước đủ lâu (tránh bị khóa cứng)
-        if (action == Action.NONE
-                && state != MonsterState.HURT
-                && now - lastHurtTime >= HURT_COOLDOWN_MS) {
-
-            state = MonsterState.HURT;
-            hurtStartTime = now;
-            lastHurtTime = now;
-        }
+        // Sát thương thường không làm ngắt di chuyển hay hành động hiện tại.
     }
 
     // ==========================================
@@ -1059,6 +1013,10 @@ public class Tengu extends Monster {
 
         // Đang làm một chiêu: không bị ngắt
         if (action != Action.NONE) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                return;
+            }
 
             updateAction(now);
             moving = false;

@@ -853,7 +853,7 @@ public class Valentine extends Monster {
 
     private double chaseSpeed() {
 
-        double s = valentineSpeed + 2;
+        double s = valentineSpeed + 1;
 
         return phase == 2 ? s * PHASE2_SPEED_MULT : s;
     }
@@ -983,8 +983,6 @@ public class Valentine extends Monster {
             );
         }
 
-        MonsterState before = state;
-
         super.takeDamage(damage);
 
         if (hp <= 0) {
@@ -1003,29 +1001,6 @@ public class Valentine extends Monster {
             return;
         }
 
-        // Monster.takeDamage đặt HURT. Boss chỉ khựng khi:
-        // đã xuống ngựa, không đang ra đòn, và không khựng liên tục.
-        if (state == MonsterState.HURT) {
-
-            long now = System.currentTimeMillis();
-
-            boolean canFlinch =
-                    phase == 2
-                    && action == Action.NONE
-                    && now - lastHurtTime >= HURT_COOLDOWN_MS;
-
-            if (canFlinch) {
-
-                lastHurtTime = now;
-
-            } else {
-
-                // Trúng đòn khi còn IDLE thì bắt đầu đuổi
-                state = (before == MonsterState.IDLE)
-                        ? MonsterState.CHASE
-                        : before;
-            }
-        }
     }
 
     // Monster.update không được tự chuyển sang ATTACK:
@@ -1060,6 +1035,10 @@ public class Valentine extends Monster {
         trail.removeIf(s -> now - s.time > TRAIL_LIFE_MS);
 
         if (action != Action.NONE) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                return;
+            }
 
             runAction(now);
 

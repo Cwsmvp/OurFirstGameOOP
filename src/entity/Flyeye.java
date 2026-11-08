@@ -128,6 +128,7 @@ public class Flyeye extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(FAST_CHASE_SPEED);
 
         // Cắn nhanh, sát thương nhẹ
         this.attackCooldown = 600;

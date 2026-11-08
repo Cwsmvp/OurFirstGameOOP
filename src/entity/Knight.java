@@ -140,6 +140,7 @@ public class Knight extends Monster {
     ) {
 
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         // Knight đánh chậm nhưng sát thương cao
         this.attackCooldown = 500;

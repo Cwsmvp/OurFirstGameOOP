@@ -150,8 +150,6 @@ public class Gollux extends Monster {
     // Máu được cộng vào ở frame này (frame loé sáng, đếm từ 0)
     private static final int HEAL_APPLY_FRAME = 19;
 
-    private final int chaseSpeed;
-
     private int hitCounter = 0;
     private boolean healing = false;
     private boolean healApplied = false;
@@ -175,9 +173,7 @@ public class Gollux extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
-
-        // Cùng công thức với Monster: tốc độ đuổi = tốc độ cơ bản + 2
-        this.chaseSpeed = Math.max(1, speed) + 2;
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         // Chậm, trâu, đánh đau. Một chu kỳ = một vòng animation của một đòn
         this.attackCooldown = 1500;

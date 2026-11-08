@@ -2,10 +2,14 @@ package entity;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.BasicStroke;
 
 import Main.GamePanel;
+import entity.combat.CombatTarget;
+import entity.combat.StatusEffect;
+import entity.combat.StatusEffectManager;
 
-public class Monster {
+public class Monster implements CombatTarget {
 
     // =====================================
     // 1. THÔNG TIN CƠ BẢN
@@ -19,8 +23,12 @@ public class Monster {
 
     // Tốc độ di chuyển
     private final int baseSpeed;
-    private final int chaseSpeed;
+    protected int chaseSpeed;
     public int speed;
+
+    protected static final int SLOW_CHASE_SPEED = 2;
+    protected static final int STANDARD_CHASE_SPEED = 3;
+    protected static final int FAST_CHASE_SPEED = 4;
 
     // Máu
     private final int maxHp;
@@ -31,8 +39,11 @@ public class Monster {
 
     // Thời gian hồi chiêu (ms thời gian GAME, không tính lúc pause)
     protected long attackCooldown = 500;
-
-    private long lastAttackTime = 0;
+    private static final double ATTACK_HIT_TIME_FRACTION = 0.65;
+    private static final long MIN_ATTACK_CAST_MS = 250;
+    private long attackCycleStartTime;
+    private boolean attackCycleActive;
+    private boolean attackHitApplied;
 
     // =====================================
     // 1B. ĐỒNG HỒ GAME (DỪNG KHI PAUSE)
@@ -45,6 +56,9 @@ public class Monster {
     // Pause => update() không chạy => hồi chiêu, choáng, chết, tuần tra,
     // thanh máu đều đứng yên.
     private double gameClock = 0;
+    private final StatusEffectManager combatStatuses = new StatusEffectManager();
+    private double knockbackVelocityX, knockbackVelocityY, knockbackRemaining;
+    private double knockbackRemainderX, knockbackRemainderY;
 
     // Lấy "thời gian hiện tại" của game. Class con hãy dùng now()
     // thay cho System.currentTimeMillis().
@@ -71,13 +85,9 @@ public class Monster {
     protected long hurtDuration = 300;
     protected long hurtStartTime = 0;
 
-    // Thanh máu chỉ hiện sau khi bị Player đánh
-    protected boolean hasBeenHit = false;
-    protected long lastHitTime = 0;
-
-    // Hiện trong bao lâu kể từ lần trúng đòn cuối (ms, theo đồng hồ game).
-    // Muốn hiện mãi đến khi chết thì đổi thành Long.MAX_VALUE.
-    protected long hpBarShowTime = 3000;
+    private int healthBarWidth = 96;
+    private int healthBarTopOffset = 52;
+    private double combatHitRadius = 32;
 
     // =====================================
     // 3. HIỆU ỨNG KHI CHẾT
@@ -174,7 +184,7 @@ public class Monster {
         this.spawnY = y;
 
         this.baseSpeed = Math.max(1, baseSpeed);
-        this.chaseSpeed = this.baseSpeed + 2;
+        this.chaseSpeed = Math.max(1, this.baseSpeed + 1);
         this.speed = this.baseSpeed;
 
         this.maxHp = Math.max(1, maxHp);
@@ -183,6 +193,10 @@ public class Monster {
         this.attackDamage = Math.max(0, attackDamage);
 
         startIdle();
+    }
+
+    protected final void configureChaseSpeed(int pixelsPerUpdate) {
+        chaseSpeed = Math.max(1, pixelsPerUpdate);
     }
 
     // =====================================
@@ -211,6 +225,12 @@ public class Monster {
             return;
         }
 
+        if (updateCombatEffects(FRAME_MS / 1000.0)) return;
+
+        updateBehavior();
+    }
+
+    protected void updateBehavior() {
         // Player đã chết thì quái thôi đuổi, quay lại đứng nghỉ / tuần tra
         if (isPlayerDead()
                 && (state == MonsterState.CHASE || state == MonsterState.ATTACK)) {
@@ -360,15 +380,16 @@ public class Monster {
         double dist = Math.sqrt(dx * dx + dy * dy);
 
         // Đã tới nơi
-        if (dist <= speed) {
+        int moveSpeed = effectiveSpeed();
+        if (dist <= moveSpeed) {
             startIdle();
             return;
         }
 
         facingAngle = Math.atan2(dy, dx);
 
-        int moveX = (int) Math.round(dx / dist * speed);
-        int moveY = (int) Math.round(dy / dist * speed);
+        int moveX = (int) Math.round(dx / dist * moveSpeed);
+        int moveY = (int) Math.round(dy / dist * moveSpeed);
 
         // Đụng tường, không đi được nữa thì nghỉ rồi chọn hướng khác
         if (!tryMove(moveX, moveY)) {
@@ -455,6 +476,7 @@ public class Monster {
 
                 state = MonsterState.ATTACK;
                 speed = baseSpeed;
+                beginAttackCycle();
 
                 return;
             }
@@ -471,8 +493,8 @@ public class Monster {
             double directionY = dy / distance;
 
             tryMove(
-                    (int) Math.round(directionX * speed),
-                    (int) Math.round(directionY * speed)
+                    (int) Math.round(directionX * effectiveSpeed()),
+                    (int) Math.round(directionY * effectiveSpeed())
             );
         }
     }
@@ -504,7 +526,7 @@ public class Monster {
             return;
         }
 
-        int step = Math.min(Math.max(1, speed), Math.abs(dyInt));
+        int step = Math.min(effectiveSpeed(), Math.abs(dyInt));
 
         tryMove(0, Integer.signum(dyInt) * step);
     }
@@ -514,28 +536,42 @@ public class Monster {
     // =====================================
 
     private void attackPlayer() {
-
-        if (!isPlayerInAttackRange()
-                || (requiresFeetAlignment() && !isFeetAligned(ALIGN_LEAVE_TOLERANCE))) {
-
-            state = MonsterState.CHASE;
-            speed = chaseSpeed;
-
-            return;
-        }
-
         speed = baseSpeed;
-
         long currentTime = now();
+        long castDuration = Math.max(MIN_ATTACK_CAST_MS, attackCooldown);
+        long elapsed = currentTime - attackCycleStartTime;
 
-        if (currentTime - lastAttackTime >= attackCooldown) {
-
-            int damage = getCurrentAttackDamage();
-
-            player.takeDamage(damage);
-            onAttackPerformed();
-            lastAttackTime = currentTime;
+        if (!attackCycleActive) {
+            beginAttackCycle();
+            elapsed = 0;
         }
+
+        if (!attackHitApplied
+                && elapsed >= castDuration * ATTACK_HIT_TIME_FRACTION) {
+            attackHitApplied = true;
+            if (isPlayerInAttackRange()
+                    && (!requiresFeetAlignment() || isFeetAligned(ALIGN_LEAVE_TOLERANCE))) {
+                player.takeDamage(getCurrentAttackDamage());
+                onAttackPerformed();
+            }
+        }
+
+        if (elapsed >= castDuration) {
+            if (!isPlayerInAttackRange()
+                    || (requiresFeetAlignment() && !isFeetAligned(ALIGN_LEAVE_TOLERANCE))) {
+                attackCycleActive = false;
+                state = MonsterState.CHASE;
+                speed = chaseSpeed;
+            } else {
+                beginAttackCycle();
+            }
+        }
+    }
+
+    private void beginAttackCycle() {
+        attackCycleStartTime = now();
+        attackCycleActive = true;
+        attackHitApplied = false;
     }
 
     // Hook cho các class kế thừa
@@ -569,21 +605,12 @@ public class Monster {
 
         hp -= damage;
 
-        // Ghi lại lần bị đánh để hiện thanh máu
-        hasBeenHit = true;
-        lastHitTime = now();
-
         if (hp <= 0) {
 
             hp = 0;
             state = MonsterState.DEAD;
             deathStartTime = now();
 
-        } else {
-
-            state = MonsterState.HURT;
-            hurtStartTime = now();
-            speed = chaseSpeed;
         }
     }
 
@@ -601,6 +628,63 @@ public class Monster {
 
     public boolean isDead() {
         return hp <= 0;
+    }
+
+    @Override public double x() { return x + solidOffsetX + solidWidth / 2.0; }
+    @Override public double y() { return y + solidOffsetY + solidHeight / 2.0; }
+    @Override public double radius() { return combatHitRadius; }
+    @Override public long deathRevision() { return isDead() || state == MonsterState.DEAD ? 1 : 0; }
+    @Override public boolean isAlive() { return hp > 0 && state != MonsterState.DEAD; }
+    @Override public boolean crowdControlImmune() { return false; }
+
+    @Override public void takeDamage(double amount) {
+        if (amount > 0 && isAlive()) takeDamage(Math.max(1, (int) Math.round(amount)));
+    }
+
+    @Override public void apply(StatusEffect effect) {
+        if (effect == null || !isAlive()) return;
+        if (crowdControlImmune() && (effect.type() == StatusEffect.Type.SLOW
+                || effect.type() == StatusEffect.Type.STUNNED || effect.type() == StatusEffect.Type.ROOTED)) return;
+        combatStatuses.apply(effect);
+    }
+
+    @Override public void removeStatus(StatusEffect.Type type) { combatStatuses.remove(type); }
+
+    @Override public void trapFor(double seconds) {
+        if (seconds > 0 && isAlive()) {
+            combatStatuses.apply(new StatusEffect(StatusEffect.Type.ROOTED, seconds, 1));
+        }
+    }
+
+    @Override public void knockback(double angle, double distance, double duration) {
+        if (crowdControlImmune() || !isAlive() || distance <= 0 || duration <= 0) return;
+        knockbackVelocityX = Math.cos(angle) * distance / duration;
+        knockbackVelocityY = Math.sin(angle) * distance / duration;
+        knockbackRemaining = duration;
+        knockbackRemainderX = knockbackRemainderY = 0;
+    }
+
+    protected boolean updateCombatEffects(double dt) {
+        combatStatuses.update(dt);
+        boolean knockedBack = knockbackRemaining > 0;
+        if (knockedBack) {
+            double step = Math.min(dt, knockbackRemaining);
+            knockbackRemainderX += knockbackVelocityX * step;
+            knockbackRemainderY += knockbackVelocityY * step;
+            int dx = (int) Math.round(knockbackRemainderX);
+            int dy = (int) Math.round(knockbackRemainderY);
+            knockbackRemainderX -= dx;
+            knockbackRemainderY -= dy;
+            if ((dx != 0 || dy != 0) && !tryMove(dx, dy)) knockbackRemaining = 0;
+            else knockbackRemaining = Math.max(0, knockbackRemaining - step);
+        }
+        return knockedBack || combatStatuses.has(StatusEffect.Type.STUNNED)
+                || combatStatuses.has(StatusEffect.Type.ROOTED);
+    }
+
+    private int effectiveSpeed() {
+        double slow = combatStatuses.magnitude(StatusEffect.Type.SLOW);
+        return Math.max(1, (int) Math.round(speed * Math.max(.1, 1 - slow)));
     }
 
     // =====================================
@@ -659,36 +743,46 @@ public class Monster {
         return 0;
     }
 
-    protected void drawHealthBar(Graphics2D g2) {
+    protected int getHealthBarY(int barHeight) {
+        return y - healthBarTopOffset - barHeight / 2 + 8 + getHpBarOffsetY();
+    }
 
-        if (!hasBeenHit || state == MonsterState.DEAD) {
-            return;
+    public final void setHealthBarLayout(int width, int topOffset) {
+        healthBarWidth = Math.max(48, width);
+        healthBarTopOffset = Math.max(0, topOffset);
+    }
+
+    public final void setCombatHitRadius(double radius) {
+        combatHitRadius = Math.max(1, radius);
+    }
+
+    public final void drawHealthBarOverlay(Graphics2D g2) {
+        if (!isAlive()) return;
+
+        int barHeight = Math.max(9, healthBarWidth * (724 / 3) / 2172);
+        int centerX = (int) Math.round(x());
+        int barX = centerX - healthBarWidth / 2;
+        int barY = getHealthBarY(barHeight);
+        MonsterHealthBar.draw(g2, barX, barY, healthBarWidth, hp / (double) maxHp);
+    }
+
+    public final void drawDebugHitboxes(Graphics2D g) {
+        Color oldColor = g.getColor();
+        java.awt.Stroke oldStroke = g.getStroke();
+        try {
+            g.setStroke(new BasicStroke(1.5f));
+            g.setColor(new Color(255, 70, 70, 210));
+            int left = x + solidOffsetX;
+            int top = y + solidOffsetY;
+            g.drawRect(left, top, solidWidth, solidHeight);
+            g.setColor(new Color(255, 210, 40, 220));
+            int diameter = (int) Math.ceil(radius() * 2);
+            g.drawOval((int) Math.round(this.x() - radius()),
+                    (int) Math.round(this.y() - radius()), diameter, diameter);
+        } finally {
+            g.setColor(oldColor);
+            g.setStroke(oldStroke);
         }
-
-        if (now() - lastHitTime > hpBarShowTime) {
-            return;
-        }
-
-        // Chiều dài thanh máu = 2/3 chiều dài model
-        int barWidth = getModelWidth() * 2 / 3;
-        int barHeight = 5;
-
-        // Căn giữa theo model, nằm ngay trên đầu model
-        int barX = getModelDrawX() + (getModelWidth() - barWidth) / 2;
-        int barY = getModelDrawY() - barHeight - 3 + getHpBarOffsetY();
-
-        // Nền
-        g2.setColor(Color.GRAY);
-        g2.fillRect(barX, barY, barWidth, barHeight);
-
-        // Phần máu còn lại
-        int hpWidth = (int) (barWidth * Math.max(0, hp) / (double) maxHp);
-        g2.setColor(Color.GREEN);
-        g2.fillRect(barX, barY, hpWidth, barHeight);
-
-        // Viền
-        g2.setColor(Color.BLACK);
-        g2.drawRect(barX, barY, barWidth, barHeight);
     }
 
     // =====================================
@@ -719,7 +813,5 @@ public class Monster {
         g2.setColor(Color.RED);
         g2.fillOval(x, y, size, size);
 
-        // Thanh máu nằm trên model, chỉ hiện khi vừa bị đánh
-        drawHealthBar(g2);
     }
 }

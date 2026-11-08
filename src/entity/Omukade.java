@@ -214,6 +214,7 @@ public class Omukade extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.hurtDuration = HURT.length * HURT_FRAME_MS;
         this.deathAnimationDuration =
@@ -582,14 +583,7 @@ public class Omukade extends Monster {
             return;
         }
 
-        // Chỉ bị choáng (Hurt) khi đang đứng chờ hoặc đứng yên sau đòn; đang chui xuống,
-        // chui lên hay vồ thì không bị ngắt. Bị đánh liên tiếp không kéo dài Hurt.
-        if ((action == Action.NONE || action == Action.REST) && state != MonsterState.HURT) {
-
-            action = Action.NONE;
-            state = MonsterState.HURT;
-            hurtStartTime = now;
-        }
+        // Sát thương thường không làm ngắt di chuyển hay hành động hiện tại.
     }
 
     // ==========================================
@@ -610,6 +604,11 @@ public class Omukade extends Monster {
 
         // Đang làm một hành động: không bị ngắt
         if (action != Action.NONE) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                return;
+            }
+
             updateAction(now);
             return;
         }

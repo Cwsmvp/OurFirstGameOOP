@@ -585,12 +585,19 @@ public class Centaur extends Monster {
         // được kế thừa từ Monster
         // Đang lao theo đường thẳng thì tạm không chạy AI đuổi/đánh,
         // để Centaur không bị lệch khỏi quỹ đạo
+        boolean dashControlled = dashActive && state != MonsterState.HURT
+                && updateCombatEffects(FRAME_MS / 1000.0);
+
         if (!dashActive || state == MonsterState.HURT) {
 
             super.update();
+        } else if (dashControlled) {
+            dashActive = false;
         }
 
-        updateKnockback();
+        if (!dashControlled) {
+            updateKnockback();
+        }
 
         updateSide();
 
@@ -666,8 +673,7 @@ public class Centaur extends Monster {
 
         pushStartTime = now;
 
-        // Đường thẳng nối tâm Centaur -> tâm Player, chốt tại thời điểm
-        // ra đòn. Cả Centaur lẫn Player đều chạy dọc đường này.
+        // Chốt hướng hất lùi tại lúc trúng đòn; Centaur giữ nguyên vị trí.
         double angle = getFacingAngle();
 
         knockbackDirX = Math.cos(angle);
@@ -680,7 +686,7 @@ public class Centaur extends Monster {
 
         dashAppliedX = 0;
         dashAppliedY = 0;
-        dashActive = true;
+        dashActive = false;
     }
 
     // Hất lùi mượt trong PUSH_KNOCKBACK_MS thay vì dịch chuyển tức thời
