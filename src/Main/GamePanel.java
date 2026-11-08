@@ -1,8 +1,11 @@
 package Main;
 
 import entity.Player;
+import entity.StoneGolem;
+import entity.Tengu;
 import entity.Valentine;
 import entity.ValentineTest;
+import entity.BringerOfDeath;
 import entity.KingLion;
 import entity.Monster;
 import entity.MonsterState;
@@ -103,7 +106,8 @@ public class GamePanel extends JPanel {
         
         
         
-        monsters.add(new KingLion(this, player, 500, 200));
+       
+        monsters.add(new StoneGolem(this, player, 350, 400));
         
         
         

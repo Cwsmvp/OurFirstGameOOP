@@ -526,7 +526,7 @@ public class ValentineTest extends Monster {
     // 3. HIỂN THỊ
     // ==========================================
 
-    private static final double DRAW_SCALE = 1.5;
+    private static final double DRAW_SCALE = 2;
 
     private static final boolean SMOOTH_SCALING = false;
 
