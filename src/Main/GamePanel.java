@@ -1,45 +1,25 @@
 package Main;
 
-import entity.Player;
-import entity.StoneGolem;
-import entity.Tengu;
-import entity.Valentine;
-import entity.ValentineTest;
-import entity.BringerOfDeath;
-import entity.KingLion;
 import entity.Monster;
 import entity.MonsterState;
-
-
-//import entity.BringerOfDeath;
-/*import entity.Orc;
-import entity.Slime;
-import entity.Skeleton;
-import entity.Flyeye;
-import entity.Necromancer;
-import entity.BringerOfDeath;*/
-/*import entity.Golem1;
-import entity.Shardsoul;
-import entity.Worm;*/
-
-
-
-
-
-
-
-
+import entity.Player;
+import entity.StoneGolem;
+import state.GameStateManager;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Window;
+import java.awt.event.WindowEvent;
 
 /**
  * Cập nhật và vẽ game trên Swing event dispatch thread.
@@ -55,9 +35,9 @@ public class GamePanel extends JPanel {
     private static final long MAX_ELAPSED_NANOS = 250_000_000L;
     private static final int MAX_UPDATES_PER_TICK = 5;
 
-    private final KeyHandler keyHandler = new KeyHandler();
-    private final MouseHandler mouseHandler = new MouseHandler();
-
+    private final GameStateManager gameStateManager = new GameStateManager(this);
+    private final KeyHandler keyHandler = new KeyHandler(gameStateManager);
+    private final MouseHandler mouseHandler = new MouseHandler(gameStateManager);
     private final Timer gameTimer;
 
     private Player player;
@@ -68,6 +48,11 @@ public class GamePanel extends JPanel {
     // Bộ đếm thời gian cập nhật game
     private long previousTickNanos;
     private long accumulatedNanos;
+    private boolean showFps;
+    private boolean menuEffectsEnabled = true;
+    private long fpsSampleNanos;
+    private int frameCount;
+    private int currentFps;
 
     public GamePanel() {
         setPreferredSize(new Dimension(GAME_WIDTH, GAME_HEIGHT));
@@ -89,41 +74,26 @@ public class GamePanel extends JPanel {
     public void setupGame() {
         player = new Player(keyHandler);
 
+        spawnMonsters();
+
+        gameStateManager.showMenu();
+        repaint();
+    }
+
+    // =====================================
+    // QUÁI VẬT
+    // =====================================
+
+    // Tạo lại toàn bộ quái (phải gọi sau khi đã có player).
+    // Có thể gọi lại khi bắt đầu ván mới.
+    public void spawnMonsters() {
+
         monsters.clear();
 
-        // Tạo quái (phải tạo sau khi đã có player)
-        /*monsters.add(new Orc(this, player, 600, 250));
-        monsters.add(new Orc(this, player, 750, 120));
-        monsters.add(new Slime(this, player, 300, 200));*/
-        //monsters.add(new Skeleton(this, player, 100, 200));
-        //monsters.add(new Flyeye(this, player, 100, 200));
-        //monsters.add(new Necromancer(this, player, 100, 200));
-        //monsters.add(new BringerOfDeath(this, player, 300, 500));
-        /*monsters.add(new Golem1(this, player, 300, 500));
-        monsters.add(new Shardsoul(this, player, 100, 200));
-        monsters.add(new Worm(this, player, 100, 200));*/
-        
-        
-        
-        
-       
         monsters.add(new StoneGolem(this, player, 350, 400));
-        
-        
-        
-        
-    
 
-
-        
-        
-
-       
-        
-        // Zombie:
-        // monsters.add(new Zombie(this, player, 600, 250));
-
-        // Nếu dùng Monster thông thường:
+        // Ví dụ thêm quái khác:
+        // monsters.add(new KingLion(this, player, 500, 200));
         // monsters.add(new Monster(this, player, 300, 200, 2));
     }
 
@@ -131,6 +101,34 @@ public class GamePanel extends JPanel {
     // Ví dụ: for (Monster m : gp.getMonsters()) m.takeDamage(10);
     public List<Monster> getMonsters() {
         return monsters;
+    }
+
+    // PlayState gọi mỗi lần update khi game đang chạy.
+    // Khi pause, PlayState không gọi hàm này nên đồng hồ của quái đứng yên.
+    public void updateMonsters() {
+
+        for (Monster monster : monsters) {
+            monster.update();
+        }
+
+        // Đẩy các quái đang chồng lên nhau ra xa
+        separateMonsters();
+
+        // Xóa quái vật sau khi hoàn tất hiệu ứng chết
+        monsters.removeIf(Monster::isRemovalReady);
+    }
+
+    // PlayState gọi trong hàm draw (và cả khi pause nếu vẫn muốn thấy quái)
+    public void drawMonsters(Graphics2D g2) {
+
+        for (Monster monster : monsters) {
+            monster.draw(g2);
+        }
+    }
+
+    // Điểm pixel (px, py) có phải tường không. Chưa có map nên tạm thời không có tường.
+    public boolean isSolidAt(int px, int py) {
+        return false;
     }
 
     // Đẩy các quái đang chồng lên nhau ra xa, để chúng không dồn thành một
@@ -192,10 +190,9 @@ public class GamePanel extends JPanel {
                     }
                 }
 
-                a.x -= pushX;
-                a.y -= pushY;
-                b.x += pushX;
-                b.y += pushY;
+                // push() có kiểm tra tường nên quái không bị đẩy xuyên tường
+                a.push(-pushX, -pushY);
+                b.push(pushX, pushY);
 
                 slideAroundPlayer(a, b, i, j);
             }
@@ -234,9 +231,47 @@ public class GamePanel extends JPanel {
         double sideY = toPlayerX / length;
         int side = (backIndex % 2 == 0) ? 1 : -1;
 
-        back.x += (int) Math.round(sideX * 2 * side);
-        back.y += (int) Math.round(sideY * 2 * side);
+        back.push(
+                (int) Math.round(sideX * 2 * side),
+                (int) Math.round(sideY * 2 * side)
+        );
     }
+
+    // =====================================
+    // CÁC HÀM CỦA NHÓM (STATE, FPS, THOÁT GAME)
+    // =====================================
+
+    public Player getPlayer() {
+        return player;
+    }
+
+    public boolean isShowFps() {
+        return showFps;
+    }
+
+    public void setShowFps(boolean showFps) {
+        this.showFps = showFps;
+    }
+
+    public boolean isMenuEffectsEnabled() {
+        return menuEffectsEnabled;
+    }
+
+    public void setMenuEffectsEnabled(boolean enabled) {
+        menuEffectsEnabled = enabled;
+    }
+
+    public void quitGame() {
+        stopGameLoop();
+        Window window = SwingUtilities.getWindowAncestor(this);
+        if (window != null) {
+            window.dispatchEvent(new WindowEvent(window, WindowEvent.WINDOW_CLOSING));
+        }
+    }
+
+    // =====================================
+    // VÒNG LẶP GAME
+    // =====================================
 
     // Bắt đầu vòng lặp game
     public void startGameLoop() {
@@ -246,7 +281,8 @@ public class GamePanel extends JPanel {
 
         previousTickNanos = System.nanoTime();
         accumulatedNanos = 0;
-
+        fpsSampleNanos = previousTickNanos;
+        frameCount = 0;
         gameTimer.start();
     }
 
@@ -265,30 +301,16 @@ public class GamePanel extends JPanel {
         );
 
         previousTickNanos = now;
+        if (now - fpsSampleNanos >= 1_000_000_000L) {
+            currentFps = (int) Math.round(frameCount * 1_000_000_000.0 / (now - fpsSampleNanos));
+            frameCount = 0;
+            fpsSampleNanos = now;
+        }
         accumulatedNanos += Math.max(0, elapsed);
 
         int updates = 0;
-
-        while (accumulatedNanos >= UPDATE_NANOS
-                && updates < MAX_UPDATES_PER_TICK) {
-
-            // Cập nhật nhân vật
-            if (player != null) {
-                player.update();
-            }
-
-            // Cập nhật quái vật
-            for (Monster monster : monsters) {
-                monster.update();
-            }
-
-            // Đẩy các quái đang chồng lên nhau ra xa
-            separateMonsters();
-
-            // Xóa quái vật sau khi hoàn tất hiệu ứng chết.
-            // Cần có hàm isRemovalReady() trong Monster.java.
-            monsters.removeIf(Monster::isRemovalReady);
-
+        while (accumulatedNanos >= UPDATE_NANOS && updates < MAX_UPDATES_PER_TICK) {
+            gameStateManager.update();
             accumulatedNanos -= UPDATE_NANOS;
             updates++;
         }
@@ -301,24 +323,23 @@ public class GamePanel extends JPanel {
         repaint();
     }
 
-    // Vẽ nhân vật và quái vật
+    // Vẽ game (việc vẽ chi tiết do state hiện tại đảm nhiệm)
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
-
+        if (gameTimer.isRunning()) {
+            frameCount++;
+        }
         Graphics2D drawing = (Graphics2D) graphics.create();
-
         try {
-            // Vẽ Player trước
-            if (player != null) {
-                player.draw(drawing);
+            gameStateManager.draw(drawing);
+            if (showFps) {
+                drawing.setColor(new Color(5, 15, 25, 210));
+                drawing.fillRoundRect(14, 14, 82, 28, 10, 10);
+                drawing.setFont(new Font(Font.MONOSPACED, Font.BOLD, 12));
+                drawing.setColor(new Color(166, 235, 196));
+                drawing.drawString("FPS " + currentFps, 26, 33);
             }
-
-            // Vẽ các quái vật
-            for (Monster monster : monsters) {
-                monster.draw(drawing);
-            }
-
         } finally {
             drawing.dispose();
         }

@@ -1,5 +1,7 @@
 package Main;
 
+import state.GameStateManager;
+
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.KeyEvent;
@@ -10,6 +12,15 @@ import java.util.Set;
 public class KeyHandler implements KeyListener, FocusListener {
     private final Set<Integer> pressedKeys = new HashSet<>();
     private int lastHorizontalPressed;
+    private final GameStateManager gameStateManager;
+
+    public KeyHandler() {
+        this(null);
+    }
+
+    public KeyHandler(GameStateManager gameStateManager) {
+        this.gameStateManager = gameStateManager;
+    }
 
     public boolean isUpPressed() {
         return pressedKeys.contains(KeyEvent.VK_W) || pressedKeys.contains(KeyEvent.VK_UP);
@@ -46,7 +57,7 @@ public class KeyHandler implements KeyListener, FocusListener {
 
     @Override
     public void keyPressed(KeyEvent event) {
-        pressedKeys.add(event.getKeyCode());
+        boolean firstPress = pressedKeys.add(event.getKeyCode());
         switch (event.getKeyCode()) {
             case KeyEvent.VK_A:
             case KeyEvent.VK_LEFT:
@@ -59,11 +70,17 @@ public class KeyHandler implements KeyListener, FocusListener {
             default:
                 break;
         }
+        if (firstPress && gameStateManager != null) {
+            gameStateManager.keyPressed(event.getKeyCode());
+        }
     }
 
     @Override
     public void keyReleased(KeyEvent event) {
         pressedKeys.remove(event.getKeyCode());
+        if (gameStateManager != null) {
+            gameStateManager.keyReleased(event.getKeyCode());
+        }
     }
 
     @Override

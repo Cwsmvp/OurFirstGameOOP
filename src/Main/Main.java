@@ -12,12 +12,12 @@ public class Main {
             window.setResizable(false);
 
             GamePanel gamePanel = new GamePanel();
+            gamePanel.setupGame();
             window.add(gamePanel);
             window.pack();
             window.setLocationRelativeTo(null);
             window.setVisible(true);
 
-            gamePanel.setupGame();
             gamePanel.requestFocusInWindow();
             gamePanel.startGameLoop();
         });
