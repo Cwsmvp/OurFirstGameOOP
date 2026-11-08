@@ -29,11 +29,34 @@ public class Monster {
     // Sát thương cơ bản
     protected final int attackDamage;
 
-    // Thời gian hồi chiêu
-    // Cho phép class con tùy chỉnh
+    // Thời gian hồi chiêu (ms thời gian GAME, không tính lúc pause)
     protected long attackCooldown = 500;
 
     private long lastAttackTime = 0;
+
+    // =====================================
+    // 1B. ĐỒNG HỒ GAME (DỪNG KHI PAUSE)
+    // =====================================
+
+    // Số ms trôi qua cho mỗi lần update(). Đổi lại nếu game không chạy 60 FPS.
+    protected static final double FRAME_MS = 1000.0 / 60;
+
+    // Đồng hồ riêng của quái: chỉ tăng khi update() thực sự chạy.
+    // Pause => update() không chạy => hồi chiêu, choáng, chết, tuần tra,
+    // thanh máu đều đứng yên.
+    private double gameClock = 0;
+
+    // Lấy "thời gian hiện tại" của game. Class con hãy dùng now()
+    // thay cho System.currentTimeMillis().
+    protected long now() {
+        return (long) gameClock;
+    }
+
+    // Nếu GamePanel đã không gọi monster.update() lúc pause thì để false là đủ.
+    // Muốn chắc hơn: return gp.isPaused();
+    protected boolean isGamePaused() {
+        return false;
+    }
 
     // =====================================
     // 2. TRẠNG THÁI QUÁI VẬT
@@ -41,63 +64,86 @@ public class Monster {
 
     public MonsterState state = MonsterState.IDLE;
 
-    // Góc nhìn của quái vật theo radian
-    // 0 radian: hướng sang phải
-    // PI/2: hướng xuống
-    // PI: hướng sang trái
-    // -PI/2: hướng lên
+    // Góc nhìn theo radian (0: phải, PI/2: xuống, PI: trái, -PI/2: lên)
     protected double facingAngle = 0;
 
-    // Thời gian bị choáng khi trúng đòn (ms) - class con có thể chỉnh
+    // Thời gian bị choáng khi trúng đòn (ms)
     protected long hurtDuration = 300;
     protected long hurtStartTime = 0;
+
+    // Thanh máu chỉ hiện sau khi bị Player đánh
+    protected boolean hasBeenHit = false;
+    protected long lastHitTime = 0;
+
+    // Hiện trong bao lâu kể từ lần trúng đòn cuối (ms, theo đồng hồ game).
+    // Muốn hiện mãi đến khi chết thì đổi thành Long.MAX_VALUE.
+    protected long hpBarShowTime = 3000;
 
     // =====================================
     // 3. HIỆU ỨNG KHI CHẾT
     // =====================================
 
     protected long deathStartTime = 0;
-
     protected long deathAnimationDuration = 900;
-
     protected final long blinkInterval = 150;
 
     // =====================================
     // 4. PHẠM VI PHÁT HIỆN VÀ TẤN CÔNG
     // =====================================
 
-    private final double detectionRange = 200;
+    protected double detectionRange = 200;
 
-    // Phạm vi tấn công mặc định
-    // Zombie có thể ghi đè phương thức kiểm tra
-    private final double attackRange = 30;
+    // Quái đã phát hiện Player thì đuổi mãi, không bao giờ bỏ cuộc.
+    // Class con nào muốn bỏ cuộc thì gán giá trị nhỏ, ví dụ 400.
+    protected double loseSightRange = Double.MAX_VALUE;
+
+    protected double attackRange = 30;
 
     // =====================================
     // 4B. CĂN HÀNG TRƯỚC KHI TẤN CÔNG
     // =====================================
 
-    // Game nhìn từ trên xuống nhưng model vẽ nhìn ngang, nên hai nhân vật lệch nhau
-    // theo trục dọc sẽ trông như đánh vào khoảng không. Vì vậy quái đuổi cho tới khi
-    // ĐÁY model quái và ĐÁY model Player nằm trên cùng một đường ngang (song song
-    // trục Ox) rồi mới phát động tấn công.
-
     // Chênh lệch dọc (pixel) cho phép để BẮT ĐẦU tấn công
     protected static final int ALIGN_ENTER_TOLERANCE = 6;
 
     // Đang tấn công mà Player lệch quá mức này thì dừng đánh, đuổi lại
-    // (lớn hơn mức trên để quái không bị giật qua lại khi Player nhúc nhích)
     protected static final int ALIGN_LEAVE_TOLERANCE = 14;
 
-    // Đáy model Player được vẽ lệch bao nhiêu pixel so với đáy ô của Player.
-    // Mặc định 0: đáy model nằm đúng đáy ô (y + TILE_SIZE) giống các quái.
-    // Dương nếu model Player vẽ THẤP hơn đáy ô, âm nếu vẽ CAO hơn.
+    // Đáy model Player vẽ lệch bao nhiêu pixel so với đáy ô của Player
     protected static final int ALIGN_Y_OFFSET = 0;
+
+    // =====================================
+    // 4C. TUẦN TRA
+    // =====================================
+
+    // Điểm spawn: quái chỉ đi lang thang quanh điểm này
+    private final int spawnX, spawnY;
+
+    // Bán kính tuần tra quanh điểm spawn (pixel). Đặt 0 nếu muốn đứng yên.
+    protected int patrolRadius = 3 * GamePanel.TILE_SIZE;
+
+    // Đứng nghỉ ngẫu nhiên trong khoảng này giữa hai lần đi (ms)
+    protected long idleMinTime = 1000;
+    protected long idleMaxTime = 3000;
+
+    private long idleEndTime = 0;
+    private int patrolTargetX, patrolTargetY;
+
+    // =====================================
+    // 4D. VA CHẠM TƯỜNG
+    // =====================================
+
+    // Hitbox va chạm với tường, tính từ góc trên-trái của ô quái.
+    // Mặc định là nửa dưới của model (chân quái). Quái to thì ghi đè trong constructor.
+    protected int solidOffsetX = 8;
+    protected int solidOffsetY = GamePanel.TILE_SIZE / 2;
+    protected int solidWidth = GamePanel.TILE_SIZE - 16;
+    protected int solidHeight = GamePanel.TILE_SIZE / 2 - 2;
 
     // =====================================
     // 5. CONSTRUCTOR
     // =====================================
 
-    // Constructor mặc định
     public Monster(
             GamePanel gp,
             Player player,
@@ -108,7 +154,6 @@ public class Monster {
         this(gp, player, x, y, baseSpeed, 100, 10);
     }
 
-    // Constructor tùy chỉnh chỉ số
     public Monster(
             GamePanel gp,
             Player player,
@@ -125,6 +170,9 @@ public class Monster {
         this.x = x;
         this.y = y;
 
+        this.spawnX = x;
+        this.spawnY = y;
+
         this.baseSpeed = Math.max(1, baseSpeed);
         this.chaseSpeed = this.baseSpeed + 2;
         this.speed = this.baseSpeed;
@@ -133,6 +181,8 @@ public class Monster {
         this.hp = this.maxHp;
 
         this.attackDamage = Math.max(0, attackDamage);
+
+        startIdle();
     }
 
     // =====================================
@@ -141,27 +191,49 @@ public class Monster {
 
     public void update() {
 
-        // Nếu quái vật đã chết thì dừng hoạt động
+        // Đang pause: đồng hồ không chạy, mọi bộ đếm đứng yên
+        if (isGamePaused()) {
+            return;
+        }
+
+        // Đồng hồ game chạy tiếp (kể cả khi quái đang chết để hiệu ứng chết chạy)
+        gameClock += FRAME_MS;
+
         if (hp <= 0 || state == MonsterState.DEAD) {
 
             hp = 0;
 
             if (state != MonsterState.DEAD) {
                 state = MonsterState.DEAD;
-                deathStartTime = System.currentTimeMillis();
+                deathStartTime = now();
             }
 
             return;
         }
 
-        // Luôn cập nhật góc nhìn theo Player
-        updateFacingDirection();
+        // Player đã chết thì quái thôi đuổi, quay lại đứng nghỉ / tuần tra
+        if (isPlayerDead()
+                && (state == MonsterState.CHASE || state == MonsterState.ATTACK)) {
+            startIdle();
+            return;
+        }
 
-        // Cập nhật hành vi theo trạng thái
+        // Chỉ quay mặt về Player khi đang đuổi / đánh / bị đánh.
+        // Lúc tuần tra thì hướng nhìn theo hướng đi (đặt trong patrol()).
+        if (state == MonsterState.CHASE
+                || state == MonsterState.ATTACK
+                || state == MonsterState.HURT) {
+            updateFacingDirection();
+        }
+
         switch (state) {
 
             case IDLE:
-                checkPlayerDistance();
+                idle();
+                break;
+
+            case PATROL:
+                patrol();
                 break;
 
             case CHASE:
@@ -173,8 +245,7 @@ public class Monster {
                 break;
 
             case HURT:
-                // Đứng khựng lại một chút rồi mới đuổi tiếp
-                if (System.currentTimeMillis() - hurtStartTime >= hurtDuration) {
+                if (now() - hurtStartTime >= hurtDuration) {
                     state = MonsterState.CHASE;
                     speed = chaseSpeed;
                 }
@@ -185,37 +256,31 @@ public class Monster {
         }
     }
 
+    // TODO: nối với Player của bạn, ví dụ: return player.getHp() <= 0;
+    protected boolean isPlayerDead() {
+        return false;
+    }
+
     // =====================================
     // 7. CẬP NHẬT HƯỚNG NHÌN 360 ĐỘ
     // =====================================
 
     protected void updateFacingDirection() {
 
-        // Tâm của Monster
-        double monsterCenterX =
-                x + GamePanel.TILE_SIZE / 2.0;
+        double monsterCenterX = x + GamePanel.TILE_SIZE / 2.0;
+        double monsterCenterY = y + GamePanel.TILE_SIZE / 2.0;
 
-        double monsterCenterY =
-                y + GamePanel.TILE_SIZE / 2.0;
+        double playerCenterX = player.getX() + GamePanel.TILE_SIZE / 2.0;
+        double playerCenterY = player.getY() + GamePanel.TILE_SIZE / 2.0;
 
-        // Tâm của Player
-        double playerCenterX =
-                player.getX() + GamePanel.TILE_SIZE / 2.0;
-
-        double playerCenterY =
-                player.getY() + GamePanel.TILE_SIZE / 2.0;
-
-        // Khoảng cách theo hai trục
         double dx = playerCenterX - monsterCenterX;
         double dy = playerCenterY - monsterCenterY;
 
-        // Tính góc nhìn theo vị trí Player
         if (dx != 0 || dy != 0) {
             facingAngle = Math.atan2(dy, dx);
         }
     }
 
-    // Lấy góc nhìn hiện tại
     public double getFacingAngle() {
         return facingAngle;
     }
@@ -224,19 +289,147 @@ public class Monster {
     // 8. PHÁT HIỆN PLAYER
     // =====================================
 
-    private void checkPlayerDistance() {
+    // Trả về true nếu vừa phát hiện Player (và đã chuyển sang CHASE)
+    private boolean checkPlayerDistance() {
 
         double dx = player.getX() - x;
         double dy = player.getY() - y;
 
         double distance = Math.sqrt(dx * dx + dy * dy);
 
-        // Player vào phạm vi phát hiện
         if (distance <= detectionRange) {
 
             state = MonsterState.CHASE;
             speed = chaseSpeed;
+            return true;
         }
+
+        return false;
+    }
+
+    // =====================================
+    // 8B. ĐỨNG NGHỈ VÀ TUẦN TRA
+    // =====================================
+
+    private void startIdle() {
+
+        state = MonsterState.IDLE;
+        speed = baseSpeed;
+
+        long range = Math.max(0, idleMaxTime - idleMinTime);
+        idleEndTime = now() + idleMinTime + (long) (Math.random() * range);
+    }
+
+    private void idle() {
+
+        if (checkPlayerDistance()) {
+            return;
+        }
+
+        // patrolRadius = 0: đứng yên tại chỗ
+        if (patrolRadius <= 0) {
+            return;
+        }
+
+        // Nghỉ đủ lâu thì chọn một điểm mới để đi
+        if (now() >= idleEndTime) {
+            pickPatrolTarget();
+            state = MonsterState.PATROL;
+            speed = baseSpeed;
+        }
+    }
+
+    private void pickPatrolTarget() {
+
+        double angle = Math.random() * Math.PI * 2;
+        double dist = Math.random() * patrolRadius;
+
+        // Điểm đến luôn nằm trong bán kính quanh spawn
+        patrolTargetX = spawnX + (int) Math.round(Math.cos(angle) * dist);
+        patrolTargetY = spawnY + (int) Math.round(Math.sin(angle) * dist);
+    }
+
+    private void patrol() {
+
+        if (checkPlayerDistance()) {
+            return;
+        }
+
+        double dx = patrolTargetX - x;
+        double dy = patrolTargetY - y;
+        double dist = Math.sqrt(dx * dx + dy * dy);
+
+        // Đã tới nơi
+        if (dist <= speed) {
+            startIdle();
+            return;
+        }
+
+        facingAngle = Math.atan2(dy, dx);
+
+        int moveX = (int) Math.round(dx / dist * speed);
+        int moveY = (int) Math.round(dy / dist * speed);
+
+        // Đụng tường, không đi được nữa thì nghỉ rồi chọn hướng khác
+        if (!tryMove(moveX, moveY)) {
+            startIdle();
+        }
+    }
+
+    // =====================================
+    // 8C. VA CHẠM TƯỜNG
+    // =====================================
+
+    // Điểm pixel (px, py) có phải tường không (hỏi GamePanel).
+    // Quái bay muốn xuyên tường thì ghi đè trả về false.
+    protected boolean isSolidAt(int px, int py) {
+        return gp.isSolidAt(px, py);
+    }
+    // Hitbox của quái nếu đặt tại (nx, ny) có chạm tường không (kiểm tra 4 góc)
+    protected boolean isBlocked(int nx, int ny) {
+
+        int left = nx + solidOffsetX;
+        int right = left + solidWidth;
+        int top = ny + solidOffsetY;
+        int bottom = top + solidHeight;
+
+        return isSolidAt(left, top)
+                || isSolidAt(right, top)
+                || isSolidAt(left, bottom)
+                || isSolidAt(right, bottom);
+    }
+
+    // Di chuyển có kiểm tra tường. Tách riêng trục X và Y, đi từng pixel
+    // nên quái trượt dọc tường thay vì kẹt cứng, và không xuyên tường khi chạy nhanh.
+    // Trả về true nếu quái nhích được ít nhất 1 pixel.
+    protected boolean tryMove(int dx, int dy) {
+
+        boolean moved = false;
+
+        int stepX = Integer.signum(dx);
+        for (int i = 0; i < Math.abs(dx); i++) {
+            if (isBlocked(x + stepX, y)) {
+                break;
+            }
+            x += stepX;
+            moved = true;
+        }
+
+        int stepY = Integer.signum(dy);
+        for (int i = 0; i < Math.abs(dy); i++) {
+            if (isBlocked(x, y + stepY)) {
+                break;
+            }
+            y += stepY;
+            moved = true;
+        }
+
+        return moved;
+    }
+
+    // GamePanel dùng khi đẩy quái ra xa nhau, để không bị đẩy xuyên tường
+    public void push(int dx, int dy) {
+        tryMove(dx, dy);
     }
 
     // =====================================
@@ -250,10 +443,14 @@ public class Monster {
 
         double distance = Math.sqrt(dx * dx + dy * dy);
 
-        // Kiểm tra điều kiện tấn công
+        // Chỉ bỏ cuộc nếu class con đặt loseSightRange nhỏ
+        if (distance > loseSightRange) {
+            startIdle();
+            return;
+        }
+
         if (isPlayerInAttackRange()) {
 
-            // Đủ gần và (nếu cần) đã cùng hàng với Player thì mới đánh
             if (!requiresFeetAlignment() || isFeetAligned(ALIGN_ENTER_TOLERANCE)) {
 
                 state = MonsterState.ATTACK;
@@ -262,21 +459,21 @@ public class Monster {
                 return;
             }
 
-            // Đủ gần nhưng chưa cùng hàng: chỉ đi dọc để căn hàng,
-            // không tiến sát thêm để khỏi chui vào người Player
+            // Đủ gần nhưng chưa cùng hàng: chỉ đi dọc để căn hàng
             moveVerticallyToAlign();
 
             return;
         }
 
-        // Chưa đủ điều kiện tấn công thì tiếp tục đuổi
         if (distance > 0) {
 
             double directionX = dx / distance;
             double directionY = dy / distance;
 
-            x += (int) Math.round(directionX * speed);
-            y += (int) Math.round(directionY * speed);
+            tryMove(
+                    (int) Math.round(directionX * speed),
+                    (int) Math.round(directionY * speed)
+            );
         }
     }
 
@@ -284,14 +481,12 @@ public class Monster {
     // 9B. CĂN HÀNG THEO ĐÁY MODEL
     // =====================================
 
-    // Quái có cần cùng hàng với Player mới được đánh không.
     // Quái đánh từ xa (cầu lửa, laser...) ghi đè trả về false.
     protected boolean requiresFeetAlignment() {
         return true;
     }
 
-    // Chênh lệch dọc giữa đáy model Player và đáy model Monster
-    // (dương: Player ở thấp hơn trên màn hình, âm: Player ở cao hơn)
+    // Dương: Player ở thấp hơn trên màn hình, âm: Player ở cao hơn
     protected double getFeetDy() {
         return (player.getY() + ALIGN_Y_OFFSET) - y;
     }
@@ -300,7 +495,7 @@ public class Monster {
         return Math.abs(getFeetDy()) <= tolerance;
     }
 
-    // Đi dọc (lên hoặc xuống) về phía hàng của Player, không đi quá hàng
+    // Đi dọc về phía hàng của Player, không đi quá hàng
     protected void moveVerticallyToAlign() {
 
         int dyInt = (int) Math.round(getFeetDy());
@@ -311,7 +506,7 @@ public class Monster {
 
         int step = Math.min(Math.max(1, speed), Math.abs(dyInt));
 
-        y += Integer.signum(dyInt) * step;
+        tryMove(0, Integer.signum(dyInt) * step);
     }
 
     // =====================================
@@ -320,7 +515,6 @@ public class Monster {
 
     private void attackPlayer() {
 
-        // Player rời khỏi phạm vi tấn công, hoặc lệch hàng quá nhiều
         if (!isPlayerInAttackRange()
                 || (requiresFeetAlignment() && !isFeetAligned(ALIGN_LEAVE_TOLERANCE))) {
 
@@ -330,26 +524,25 @@ public class Monster {
             return;
         }
 
-        // Khi đang tấn công sử dụng tốc độ cơ bản
         speed = baseSpeed;
 
-        long currentTime = System.currentTimeMillis();
+        long currentTime = now();
 
-        // Kiểm tra thời gian hồi chiêu
         if (currentTime - lastAttackTime >= attackCooldown) {
 
             int damage = getCurrentAttackDamage();
 
-            // Gây sát thương cho Player
             player.takeDamage(damage);
             onAttackPerformed();
             lastAttackTime = currentTime;
         }
     }
+
     // Hook cho các class kế thừa
     protected void onAttackPerformed() {
 
     }
+
     // =====================================
     // 11. TÍNH SÁT THƯƠNG
     // =====================================
@@ -358,7 +551,6 @@ public class Monster {
 
         // Máu dưới 50% thì sát thương tăng 10%
         if (hp * 2 < maxHp) {
-
             return (int) Math.round(attackDamage * 1.1);
         }
 
@@ -377,19 +569,20 @@ public class Monster {
 
         hp -= damage;
 
+        // Ghi lại lần bị đánh để hiện thanh máu
+        hasBeenHit = true;
+        lastHitTime = now();
+
         if (hp <= 0) {
 
             hp = 0;
             state = MonsterState.DEAD;
-
-            // Ghi lại thời điểm chết
-            deathStartTime = System.currentTimeMillis();
+            deathStartTime = now();
 
         } else {
 
-            // Bị thương nhưng chưa chết: choáng một lúc (HURT)
             state = MonsterState.HURT;
-            hurtStartTime = System.currentTimeMillis();
+            hurtStartTime = now();
             speed = chaseSpeed;
         }
     }
@@ -399,7 +592,6 @@ public class Monster {
     // =====================================
 
     public double getHpPercentage() {
-
         return (double) hp / maxHp * 100;
     }
 
@@ -418,8 +610,7 @@ public class Monster {
     public boolean isRemovalReady() {
 
         return state == MonsterState.DEAD
-                && System.currentTimeMillis() - deathStartTime
-                >= deathAnimationDuration;
+                && now() - deathStartTime >= deathAnimationDuration;
     }
 
     // =====================================
@@ -441,29 +632,81 @@ public class Monster {
 
         double distance = Math.sqrt(dx * dx + dy * dy);
 
-        // Monster thông thường tấn công trong bán kính 100 pixel
         return distance <= attackRange;
     }
 
     // =====================================
-    // 17. VẼ MONSTER MẶC ĐỊNH
+    // 17. THANH MÁU (CHỈ HIỆN KHI BỊ ĐÁNH)
+    // =====================================
+
+    // Kích thước và vị trí model đang được vẽ. Mặc định là 1 ô (x, y).
+    // Class con vẽ sprite to hơn hoặc lệch thì ghi đè các hàm này.
+    protected int getModelWidth() {
+        return GamePanel.TILE_SIZE;
+    }
+
+    protected int getModelDrawX() {
+        return x;
+    }
+
+    protected int getModelDrawY() {
+        return y;
+    }
+
+    // Dịch thanh máu lên/xuống thêm (pixel), dùng khi sprite có viền
+    // trong suốt phía trên. Số dương: kéo xuống sát đầu hơn.
+    protected int getHpBarOffsetY() {
+        return 0;
+    }
+
+    protected void drawHealthBar(Graphics2D g2) {
+
+        if (!hasBeenHit || state == MonsterState.DEAD) {
+            return;
+        }
+
+        if (now() - lastHitTime > hpBarShowTime) {
+            return;
+        }
+
+        // Chiều dài thanh máu = 2/3 chiều dài model
+        int barWidth = getModelWidth() * 2 / 3;
+        int barHeight = 5;
+
+        // Căn giữa theo model, nằm ngay trên đầu model
+        int barX = getModelDrawX() + (getModelWidth() - barWidth) / 2;
+        int barY = getModelDrawY() - barHeight - 3 + getHpBarOffsetY();
+
+        // Nền
+        g2.setColor(Color.GRAY);
+        g2.fillRect(barX, barY, barWidth, barHeight);
+
+        // Phần máu còn lại
+        int hpWidth = (int) (barWidth * Math.max(0, hp) / (double) maxHp);
+        g2.setColor(Color.GREEN);
+        g2.fillRect(barX, barY, hpWidth, barHeight);
+
+        // Viền
+        g2.setColor(Color.BLACK);
+        g2.drawRect(barX, barY, barWidth, barHeight);
+    }
+
+    // =====================================
+    // 18. VẼ MONSTER MẶC ĐỊNH
     // =====================================
 
     public void draw(Graphics2D g2) {
 
-        long currentTime = System.currentTimeMillis();
-
-        // Hiệu ứng nhấp nháy khi chết
+        // Hiệu ứng nhấp nháy khi chết (dùng đồng hồ game nên đứng yên khi pause)
         if (state == MonsterState.DEAD) {
 
-            long elapsed = currentTime - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;
             }
 
-            boolean visible =
-                    (elapsed / blinkInterval) % 2 == 0;
+            boolean visible = (elapsed / blinkInterval) % 2 == 0;
 
             if (!visible) {
                 return;
@@ -476,35 +719,7 @@ public class Monster {
         g2.setColor(Color.RED);
         g2.fillOval(x, y, size, size);
 
-        // Kích thước thanh máu
-        int barWidth = size * 2 / 3;
-        int barHeight = 5;
-
-        // Căn giữa thanh máu
-        int barX = x + (size - barWidth) / 2;
-        int barY = y - 8;
-
-        // Vẽ nền thanh máu
-        g2.setColor(Color.GRAY);
-        g2.fillRect(
-            barX,
-            barY,
-            barWidth,
-            barHeight
-        );
-
-        // Tính lượng máu còn lại
-        int hpWidth = (int) (
-            barWidth * Math.max(0, hp) / (double) maxHp
-        );
-
-        // Vẽ phần máu xanh
-        g2.setColor(Color.GREEN);
-        g2.fillRect(
-            barX,
-            barY,
-            hpWidth,
-            barHeight
-        );
+        // Thanh máu nằm trên model, chỉ hiện khi vừa bị đánh
+        drawHealthBar(g2);
     }
 }

@@ -5,6 +5,7 @@ public enum MonsterState {
     CHASE,   // Đuổi theo Player
     ATTACK,  // Tấn công Player
     HURT,    // Bị thương
-    DEAD     // Đã chết
+    DEAD, 
+    PATROL  // Đã chết
 }
  
