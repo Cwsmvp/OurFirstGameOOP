@@ -16,6 +16,9 @@ public class PlayState extends GameState {
         if (player != null) {
             player.update();
         }
+
+        // Cập nhật quái vật (khi pause, hàm này không được gọi nên quái đứng yên)
+        gsm.gp.updateMonsters();
     }
 
     @Override
@@ -24,6 +27,9 @@ public class PlayState extends GameState {
         if (player != null) {
             player.draw(g2);
         }
+
+        // Vẽ quái vật
+        gsm.gp.drawMonsters(g2);
     }
 
     @Override
