@@ -108,7 +108,38 @@ public final class Brush extends Weapon {
     private final class InkBolt{
         double x,y,vx,vy,life=3;final double damage,speed=n("projectile.speed",330);boolean active=true;
         InkBolt(double x,double y,double angle,double damage){this.x=x;this.y=y;this.damage=damage;vx=Math.cos(angle)*speed;vy=Math.sin(angle)*speed;}
-        void update(double dt,CombatContext c){CombatTarget target=c.target();if(target!=null&&target.isAlive()){double desired=Math.atan2(target.y()-y,target.x()-x),current=Math.atan2(vy,vx),diff=Math.atan2(Math.sin(desired-current),Math.cos(desired-current));current+=Math.max(-n("projectile.turnRate",8)*dt,Math.min(n("projectile.turnRate",8)*dt,diff));vx=Math.cos(current)*speed;vy=Math.sin(current)*speed;}double ox=x,oy=y;x+=vx*dt;y+=vy*dt;life-=dt;double sx=x-ox,sy=y-oy,l=sx*sx+sy*sy;for(CombatTarget candidate:c.targets()){if(!candidate.isAlive())continue;double t=l==0?0:Math.max(0,Math.min(1,((candidate.x()-ox)*sx+(candidate.y()-oy)*sy)/l));double dx=candidate.x()-(ox+t*sx),dy=candidate.y()-(oy+t*sy),radius=candidate.radius()+n("projectile.hitRadius",12)*1.5;if(dx*dx+dy*dy<radius*radius){burnTarget(c,candidate,.2,damage);active=false;break;}}if(life<=0||x<0||y<0||x>960||y>540)active=false;}
+        void update(double dt, CombatContext c) {
+            CombatTarget target = c.target();
+            if (target != null && target.isAlive()) {
+                double desired = Math.atan2(target.y() - y, target.x() - x), current = Math.atan2(vy, vx);
+                double diff = Math.atan2(Math.sin(desired - current), Math.cos(desired - current));
+                current += Math.max(-n("projectile.turnRate", 8) * dt, Math.min(n("projectile.turnRate", 8) * dt, diff));
+                vx = Math.cos(current) * speed;
+                vy = Math.sin(current) * speed;
+            }
+            life -= dt;
+            int steps = Math.max(1, (int) Math.ceil(speed * dt / 8));
+            for (int step = 0; step < steps && active; step++) {
+                double ox = x, oy = y;
+                x += vx * dt / steps;
+                y += vy * dt / steps;
+                if (c.hitTerrain(x, y, damage)) { active = false; break; }
+                double sx = x - ox, sy = y - oy, length = sx * sx + sy * sy;
+                for (CombatTarget candidate : c.targets()) {
+                    if (!candidate.isAlive()) continue;
+                    double t = length == 0 ? 0 : Math.max(0, Math.min(1,
+                            ((candidate.x() - ox) * sx + (candidate.y() - oy) * sy) / length));
+                    double dx = candidate.x() - (ox + t * sx), dy = candidate.y() - (oy + t * sy);
+                    double radius = candidate.radius() + n("projectile.hitRadius", 12) * 1.5;
+                    if (dx * dx + dy * dy < radius * radius) {
+                        burnTarget(c, candidate, .2, damage);
+                        active = false;
+                        break;
+                    }
+                }
+            }
+            if (life <= 0 || x < 0 || y < 0 || x > c.worldWidth() || y > c.worldHeight()) active = false;
+        }
         void draw(Graphics2D g,boolean hitbox){double a=Math.atan2(vy,vx);AffineTransform old=g.getTransform();var hints=g.getRenderingHints();try{g.translate(x,y);g.rotate(a);g.scale(1.5,1.5);g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);if(projectileGlyph!=null){int width=(int)n("projectile.width",42),height=(int)n("projectile.height",31);g.drawImage(projectileGlyph,-width/2,-height/2,width,height,null);}else{g.setColor(new Color(28,28,28,220));g.fillOval(-16,-6,31,12);g.setColor(new Color(110,108,101,210));g.fillOval(-10,-3,22,6);if(inkStroke!=null)g.drawImage(inkStroke,-22,-9,44,18,null);}if(hitbox){g.setColor(Color.RED);g.drawOval(-12,-12,24,24);}}finally{g.setTransform(old);g.setRenderingHints(hints);}}
     }
     private final class InkParticle{

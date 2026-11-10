@@ -8,7 +8,9 @@ A Java Swing/AWT top-down 2D action game. It uses only the JDK; there is no Grad
 Main.GamePanel
   ├── fixed-step game loop and input handlers
   ├── entity.Player (movement, facing, character animation)
+  ├── map.GameMap (five procedural levels, terrain collision, map art)
   └── state.PlayState
+       ├── camera, MapHooks, room monsters, hazards, portals and minimap
        ├── WeaponManager (catalog, selected weapon, input, update, render)
        ├── CombatContext / Wielder adapter
        ├── live monsters as CombatTarget and EffectManager
@@ -22,6 +24,10 @@ Skill → READY / WINDUP / ACTIVE / RECOVERY / COOLDOWN lifecycle
 `Player` does not create, select, or draw weapons. `WeaponManager` owns the selected weapon and forwards cast input, held basic attacks, update/render passes, pause, and debug energy fill. Weapon classes receive a read-only `Wielder` and the combat/effect services through `CombatContext`. Skills may be inner classes of their weapon when they need its private state; the shared `Skill` class owns timing and lifecycle transitions.
 
 `src/entity/combat/` contains hitbox shapes, damage/status types, projectiles, effect pooling, the `CombatTarget` interface, and wielder/control interfaces. Live monsters implement `CombatTarget`, so weapon hitboxes and projectiles can damage them. The old `TargetDummy` remains as an unused development class. `CombatHud` uses `res/ui/` sprites for the skill hub, player health, and ultimate energy bars. `WeaponResources` centralizes property parsing and classpath/`res/` image loading. Runtime data and assets are under `res/`; upstream `Ninja Adventure - Asset Pack/` retains its `LICENSE.txt`.
+
+`GamePanel.startGame()` creates a fresh map and places the player's centre at its lobby spawn. `PlayState` follows the player with a camera and supplies map collision and destructible cover to weapons through `CombatContext.Terrain`. Pointer input is converted from screen to world coordinates; `Wielder.aimX/aimY` are world positions. Walking, knockback and skill movement all use the player's movement resolver, and monsters query the same terrain through `GamePanel.isSolidAt`.
+
+Entering a combat room spawns the monster type chosen in settings: one in a small room, two in a medium room, three in a large room, and one boss. Rooms clear only after their monsters die. The last level's boss has three waves, one per phase. Defeating a boss opens its portal to the next level; the final portal completes the run. Map explosions, slow and poison affect the player and monsters through `MapHooks`. Map art is generated in Java and requires no additional image assets.
 
 ## Current weapons and controls
 
@@ -50,7 +56,14 @@ This compiles `src/` into ignored `out/` and starts `Main.Main` with `res/` on t
 powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1 -BuildOnly
 ```
 
-If script execution is already allowed, `.\run.ps1` and `.\run.ps1 -BuildOnly` are the short forms. No test source directory is currently checked into the repository.
+If script execution is already allowed, `.\run.ps1` and `.\run.ps1 -BuildOnly` are the short forms. After building, run the plain Java map integration check without opening a window:
+
+```powershell
+javac -encoding UTF-8 -cp 'out;res' -d out test/MapIntegrationCheck.java
+java '-Djava.awt.headless=true' -cp 'out;res' MapIntegrationCheck
+```
+
+It checks spawn/collision, camera aiming, projectiles and cover, room clearing, pause, five-level portal progression, the final boss's three phases, and a fresh restart. Screenshots are saved under ignored `out/map-level-1.png` through `out/map-level-5.png`.
 
 ## Adding a weapon or skill
 

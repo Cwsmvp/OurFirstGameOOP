@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This is a pure Java Swing/AWT game with no build tool. `src/Main/` contains the launcher, fixed-step game loop, and input handlers. `src/entity/Player.java` owns movement, facing, and character animation; it must not instantiate or render weapons. `src/state/PlayState.java` connects player/combat state to `entity.weapons.WeaponManager`. `src/entity/weapons/` contains `Weapon`, `WeaponManager`, `WeaponCatalog`, `WeaponResources`, and per-weapon classes. `src/entity/skill/Skill.java` owns shared skill timing/state; weapon-specific skills may remain inner classes when they use their weapon's private state. `src/entity/combat/` contains hitboxes, damage/status, projectile, effect, wielder interfaces, and the target dummy. `res/data/weapons/*.properties` configures weapon class/slot/name and tuning; sprites and effects live under `res/Weapons/`. No test source directory is currently checked in. `Ninja Adventure - Asset Pack/` is upstream art/audio; retain its `LICENSE.txt`.
+This is a pure Java Swing/AWT game with no build tool. `src/Main/` contains the launcher, fixed-step game loop, and input handlers. `src/entity/Player.java` owns movement, facing, and character animation; it must not instantiate or render weapons. `src/state/PlayState.java` connects player/combat state to `entity.weapons.WeaponManager` and connects `map.GameMap` through `MapHooks`. `src/map/` owns procedural levels, terrain collision, map rendering, fog, minimap, and map hazards; camera and room monster lifecycle belong to `PlayState`. `src/entity/weapons/` contains `Weapon`, `WeaponManager`, `WeaponCatalog`, `WeaponResources`, and per-weapon classes. `src/entity/skill/Skill.java` owns shared skill timing/state; weapon-specific skills may remain inner classes when they use their weapon's private state. `src/entity/combat/` contains hitboxes, damage/status, projectile, effect, wielder interfaces, and the target dummy. `res/data/weapons/*.properties` configures weapon class/slot/name and tuning; sprites and effects live under `res/Weapons/`. Plain Java integration checks live under `test/`. `Ninja Adventure - Asset Pack/` is upstream art/audio; retain its `LICENSE.txt`.
 
 ## Build, Test, and Development Commands
 
@@ -21,7 +21,15 @@ Use four spaces for indentation and follow the existing Java brace style. Name c
 
 ## Testing Guidelines
 
-No test framework or test source files are currently checked in. Verify source changes by running `run.ps1`; if tests are added later, keep them as plain Java checks under `test/` and document their invocation here.
+No test framework is configured. Verify source changes by running `run.ps1`. Run the plain Java map integration check after building:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1 -BuildOnly
+javac -encoding UTF-8 -cp 'out;res' -d out test/MapIntegrationCheck.java
+java '-Djava.awt.headless=true' -cp 'out;res' MapIntegrationCheck
+```
+
+The check runs on the Swing thread without opening a window. It covers player spawn and collision, camera aim, fast projectiles hitting cover, room combat and pause, all five levels, final boss phases, portals, and restarting. It writes gameplay screenshots to ignored `out/map-level-1.png` through `out/map-level-5.png`.
 
 ## Commit & Pull Request Guidelines
 

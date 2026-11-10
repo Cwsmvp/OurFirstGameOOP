@@ -39,6 +39,17 @@ public class Player {
 
     private double x = 100;
     private double y = 100;
+    private MovementResolver movementResolver;
+
+    @FunctionalInterface
+    public interface MovementResolver {
+        /** Resolve motion of the character's top-left position against the world. */
+        double[] move(double x, double y, double dx, double dy);
+    }
+
+    public void setMovementResolver(MovementResolver resolver) {
+        movementResolver = resolver;
+    }
 
     private Facing facing = Facing.DOWN;
     private boolean moving;
@@ -157,8 +168,8 @@ public class Player {
         if (moving) {
             double speed = (keyHandler.isRunPressed() ? RUN_SPEED : WALK_SPEED) * movementSpeedMultiplier;
             double length = Math.hypot(horizontal, vertical);
-            x += horizontal / length * speed * deltaSeconds * 60.0;
-            y += vertical / length * speed * deltaSeconds * 60.0;
+            moveTo(x + horizontal / length * speed * deltaSeconds * 60.0,
+                    y + vertical / length * speed * deltaSeconds * 60.0);
         }
 
         // Xác định hướng nhìn
@@ -216,8 +227,7 @@ public class Player {
     }
     // đẩy lùi 
     public void knockback(int dx, int dy) {
-        x = Math.max(0, x + dx);
-        y = Math.max(0, y + dy);
+        moveTo(Math.max(0, x + dx), Math.max(0, y + dy));
     }
     //stun 
     private long stunUntil = 0;
@@ -241,6 +251,11 @@ public class Player {
 
     /** Position changes caused by a skill must go through WielderControl. */
     public void moveTo(double x, double y) {
+        if (movementResolver != null) {
+            double[] position = movementResolver.move(this.x, this.y, x - this.x, y - this.y);
+            x = position[0];
+            y = position[1];
+        }
         this.x = x;
         this.y = y;
     }

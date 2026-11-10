@@ -51,27 +51,34 @@ public final class Projectile {
             vy = Math.sin(current) * speed;
         }
 
-        double oldX = x, oldY = y;
-        x += vx * dt;
-        y += vy * dt;
         life -= dt;
-        double segmentX = x - oldX, segmentY = y - oldY;
-        double lengthSquared = segmentX * segmentX + segmentY * segmentY;
-        for (CombatTarget candidate : context.targets()) {
-            if (candidate == null || !candidate.isAlive()) continue;
-            double t = lengthSquared == 0 ? 0
-                    : ((candidate.x() - oldX) * segmentX + (candidate.y() - oldY) * segmentY) / lengthSquared;
-            t = Math.max(0, Math.min(1, t));
-            double dx = candidate.x() - (oldX + t * segmentX);
-            double dy = candidate.y() - (oldY + t * segmentY);
-            double radius = candidate.radius() + 4 * sizeScale;
-            if (dx * dx + dy * dy < radius * radius) {
-                context.hit(candidate, new DamageInfo(damage, "Bow", DamageInfo.DamageType.PROJECTILE));
+        int steps = Math.max(1, (int) Math.ceil(Math.hypot(vx, vy) * dt / 8));
+        for (int step = 0; step < steps && active; step++) {
+            double oldX = x, oldY = y;
+            x += vx * dt / steps;
+            y += vy * dt / steps;
+            if (context.hitTerrain(x, y, damage)) {
                 active = false;
                 break;
             }
+            double segmentX = x - oldX, segmentY = y - oldY;
+            double lengthSquared = segmentX * segmentX + segmentY * segmentY;
+            for (CombatTarget candidate : context.targets()) {
+                if (candidate == null || !candidate.isAlive()) continue;
+                double t = lengthSquared == 0 ? 0
+                        : ((candidate.x() - oldX) * segmentX + (candidate.y() - oldY) * segmentY) / lengthSquared;
+                t = Math.max(0, Math.min(1, t));
+                double dx = candidate.x() - (oldX + t * segmentX);
+                double dy = candidate.y() - (oldY + t * segmentY);
+                double radius = candidate.radius() + 4 * sizeScale;
+                if (dx * dx + dy * dy < radius * radius) {
+                    context.hit(candidate, new DamageInfo(damage, "Bow", DamageInfo.DamageType.PROJECTILE));
+                    active = false;
+                    break;
+                }
+            }
         }
-        if (life <= 0 || x < 0 || y < 0 || x > 960 || y > 540) active = false;
+        if (life <= 0 || x < 0 || y < 0 || x > context.worldWidth() || y > context.worldHeight()) active = false;
     }
 
     public boolean isActive() { return active; }

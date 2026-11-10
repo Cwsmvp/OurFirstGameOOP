@@ -80,6 +80,14 @@ public abstract class MenuScreen extends GameState {
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        drawBackground(g2);
+        drawContent(g2);
+        for (int i = 0; i < buttons.size(); i++) {
+            drawButton(g2, buttons.get(i), i == pressed);
+        }
+    }
+
+    protected void drawBackground(Graphics2D g2) {
         if (BACKGROUND != null) {
             double scale = Math.max((double) GamePanel.GAME_WIDTH / BACKGROUND.getWidth(),
                     (double) GamePanel.GAME_HEIGHT / BACKGROUND.getHeight());
@@ -103,10 +111,6 @@ public abstract class MenuScreen extends GameState {
                 g2.setColor(new Color(255, 222, 132, alpha));
                 g2.fillRect(x, y, i % 3 == 0 ? 3 : 2, 2);
             }
-        }
-        drawContent(g2);
-        for (int i = 0; i < buttons.size(); i++) {
-            drawButton(g2, buttons.get(i), i == pressed);
         }
     }
 

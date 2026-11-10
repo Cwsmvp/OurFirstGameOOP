@@ -1,6 +1,7 @@
 package state.menu;
 
 import Main.GamePanel;
+import state.GameState;
 import state.GameStateManager;
 
 import java.awt.Color;
@@ -8,11 +9,11 @@ import java.awt.Graphics2D;
 import java.awt.event.KeyEvent;
 
 public class SettingsState extends MenuScreen {
-    private final MenuState menuState;
+    private final GameState returnState;
 
-    public SettingsState(GameStateManager gsm, MenuState menuState) {
+    public SettingsState(GameStateManager gsm, GameState returnState) {
         super(gsm);
-        this.menuState = menuState;
+        this.returnState = returnState;
         addButton(270, 170, 420, 44, fpsLabel(), false, () -> {
             gsm.gp.setShowFps(!gsm.gp.isShowFps());
             setButtonLabel(0, fpsLabel());
@@ -23,8 +24,8 @@ public class SettingsState extends MenuScreen {
         });
         addButton(270, 310, 420, 44, monsterLabel(), false,
                 () -> gsm.changeState(new MonsterSelectState(gsm, this)));
-        addButton(270, 420, 420, 44, "QUAY LẠI MENU", true,
-                () -> gsm.changeState(menuState));
+        addButton(270, 420, 420, 44, returnState instanceof MenuState ? "QUAY LẠI MENU" : "QUAY LẠI", true,
+                () -> gsm.changeState(returnState));
     }
 
     private String fpsLabel() {
@@ -57,7 +58,7 @@ public class SettingsState extends MenuScreen {
     @Override
     public void keyPressed(int k) {
         if (k == KeyEvent.VK_ESCAPE) {
-            gsm.changeState(menuState);
+            gsm.changeState(returnState);
         } else {
             super.keyPressed(k);
         }

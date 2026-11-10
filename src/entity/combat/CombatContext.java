@@ -19,6 +19,17 @@ public final class CombatContext {
     private final DoubleConsumer screenShake;
     private final DoubleConsumer hitStop;
     private final BiConsumer<Double, Double> slowMotion;
+    private double cameraX, cameraY;
+    private Terrain terrain;
+
+    /** Map services supplied by the play state, without coupling weapons to a map implementation. */
+    public interface Terrain {
+        int width();
+        int height();
+        boolean canStand(double x, double y, double radius);
+        boolean hitByBullet(double x, double y, int damage);
+        default void damageArea(Hitbox hitbox, int damage) { }
+    }
 
     public CombatContext(List<CombatTarget> targets, EffectManager effects, boolean drawHitboxes,
                          WielderControl control, DoubleConsumer damageListener,
@@ -58,9 +69,21 @@ public final class CombatContext {
         for (DebugHitbox debug : recentHitboxes) debug.hitbox.draw(g);
     }
 
-    /** Identity transform today; route pointer coordinates through this seam when a camera is added. */
-    public double worldX(double screenX) { return screenX; }
-    public double worldY(double screenY) { return screenY; }
+    public void setCamera(double x, double y) { cameraX = x; cameraY = y; }
+    public double worldX(double screenX) { return screenX + cameraX; }
+    public double worldY(double screenY) { return screenY + cameraY; }
+    public double cameraX() { return cameraX; }
+    public double cameraY() { return cameraY; }
+    public void setTerrain(Terrain terrain) { this.terrain = terrain; }
+    public int worldWidth() { return terrain == null ? 960 : terrain.width(); }
+    public int worldHeight() { return terrain == null ? 540 : terrain.height(); }
+    public boolean canStand(double x, double y, double radius) {
+        return x >= radius && y >= radius && x <= worldWidth() - radius && y <= worldHeight() - radius
+                && (terrain == null || terrain.canStand(x, y, radius));
+    }
+    public boolean hitTerrain(double x, double y, double damage) {
+        return terrain != null && terrain.hitByBullet(x, y, Math.max(1, (int) Math.round(damage)));
+    }
 
     public void hit(DamageInfo info) { hit(target, info); }
 
@@ -76,6 +99,9 @@ public final class CombatContext {
     /** Each target inside the hitbox is damaged once by this hit. */
     public void hit(Hitbox hitbox, DamageInfo info) {
         if (drawHitboxes) recentHitboxes.add(new DebugHitbox(hitbox));
+        if (terrain != null && info.amount() > 0) {
+            terrain.damageArea(hitbox, Math.max(1, (int) Math.round(info.amount())));
+        }
         for (CombatTarget candidate : targets) {
             if (candidate != null && candidate.isAlive()
                     && hitbox.intersects(candidate.x(), candidate.y(), candidate.radius())) {

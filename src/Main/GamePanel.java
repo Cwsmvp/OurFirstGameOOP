@@ -4,6 +4,7 @@ import entity.Monster;
 import entity.MonsterCatalog;
 import entity.MonsterState;
 import entity.Player;
+import map.GameMap;
 import state.GameStateManager;
 
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ public class GamePanel extends JPanel {
     public static final int GAME_WIDTH = 960;
     public static final int GAME_HEIGHT = 540;
     public static final int TILE_SIZE = 32;
+    private static final int MAP_TILE_SIZE = 48;
 
     private static final int FPS = 60;
     private static final long UPDATE_NANOS = 1_000_000_000L / FPS;
@@ -41,6 +43,7 @@ public class GamePanel extends JPanel {
     private final Timer gameTimer;
 
     private Player player;
+    private GameMap gameMap;
 
     // Danh sách quái vật
     private final List<Monster> monsters = new ArrayList<>();
@@ -74,7 +77,6 @@ public class GamePanel extends JPanel {
     // Khởi tạo game
     public void setupGame() {
         player = new Player(keyHandler);
-        spawnMonsters();
 
         gameStateManager.showMenu();
         repaint();
@@ -84,18 +86,11 @@ public class GamePanel extends JPanel {
     // QUÁI VẬT
     // =====================================
 
-    // Tạo lại toàn bộ quái (phải gọi sau khi đã có player).
-    // Có thể gọi lại khi bắt đầu ván mới.
-    public void spawnMonsters() {
-        monsters.clear();
-        if (player != null) {
-            monsters.add(MonsterCatalog.create(selectedMonsterIndex, this, player, 350, 400));
-        }
-    }
-
     public void startGame() {
         player = new Player(keyHandler);
-        spawnMonsters();
+        gameMap = new GameMap(MAP_TILE_SIZE);
+        placePlayerAtSpawn();
+        monsters.clear();
         gameStateManager.changeState(new state.PlayState(gameStateManager));
         requestFocusInWindow();
     }
@@ -143,9 +138,23 @@ public class GamePanel extends JPanel {
         }
     }
 
-    // Điểm pixel (px, py) có phải tường không. Chưa có map nên tạm thời không có tường.
+    // Dùng chung va chạm map cho tuần tra, truy đuổi và đẩy lùi quái.
     public boolean isSolidAt(int px, int py) {
-        return false;
+        return gameMap != null && !gameMap.canStand(px, py, 1);
+    }
+
+    public GameMap getGameMap() {
+        return gameMap;
+    }
+
+    public void placePlayerAtSpawn() {
+        double halfTile = TILE_SIZE / 2.0;
+        player.setMovementResolver(null);
+        player.moveTo(gameMap.getSpawnX() - halfTile, gameMap.getSpawnY() - halfTile);
+        player.setMovementResolver((x, y, dx, dy) -> {
+            double[] position = gameMap.move(x + halfTile, y + halfTile, dx, dy, 12);
+            return new double[]{position[0] - halfTile, position[1] - halfTile};
+        });
     }
 
     // Đẩy các quái đang chồng lên nhau ra xa, để chúng không dồn thành một

@@ -4,9 +4,11 @@ import Main.GamePanel;
 import entity.Player;
 import entity.Facing;
 import entity.Monster;
+import entity.MonsterCatalog;
 import entity.combat.CombatTarget;
 import entity.combat.CombatContext;
 import entity.combat.EffectManager;
+import entity.combat.Hitbox;
 import entity.combat.Wielder;
 import entity.weapons.WeaponManager;
 
@@ -14,9 +16,15 @@ import java.awt.Graphics2D;
 import java.awt.event.KeyEvent;
 import java.awt.Color;
 import java.awt.AlphaComposite;
+import java.awt.Font;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import entity.combat.WielderControl;
+import map.GameMap;
+import map.MapHooks;
+import map.Room;
 
 public class PlayState extends GameState {
     private static final int ULTIMATE_KEY=KeyEvent.VK_R;
@@ -24,6 +32,13 @@ public class PlayState extends GameState {
     private final EffectManager effects = new EffectManager();
     private final CombatHud hud = new CombatHud();
     private final WeaponManager weaponManager;
+    private final GameMap gameMap;
+    private final Map<Room, List<Monster>> roomMonsters = new HashMap<>();
+    private double cameraX, cameraY;
+    private double mapSlowSeconds, poisonSeconds, poisonTick;
+    private String mapMessage = "";
+    private double messageSeconds;
+    private boolean finished;
     private int aimX = 620, aimY = 270;
     private boolean drawHitboxes;
     private double shakeRemaining, shakeStrength, shakePhase;
@@ -35,8 +50,8 @@ public class PlayState extends GameState {
         public double x() { return player().getX(); }
         public double y() { return player().getY(); }
         public Facing facing() { return player().getFacing(); }
-        public double aimX() { return aimX; }
-        public double aimY() { return aimY; }
+        public double aimX() { return context.worldX(aimX); }
+        public double aimY() { return context.worldY(aimY); }
         public boolean isDodging() { return false; }
         public boolean isBlocking() { return false; }
         public boolean isUntargetable() { return combatControl.untargetable(); }
@@ -46,26 +61,143 @@ public class PlayState extends GameState {
         super(gsm);
         weaponManager = new WeaponManager();
         context = new CombatContext(combatTargets,effects,drawHitboxes,combatControl,this::onWeaponDamage,this::requestScreenShake,this::requestHitStop,this::requestSlowMotion);
+        gameMap = gsm.gp.getGameMap();
+        combatControl.player = gsm.gp.getPlayer();
+        connectMap();
+        updateCamera();
+    }
+
+    private void connectMap() {
+        gameMap.setAutoClear(false);
+        context.setTerrain(new CombatContext.Terrain() {
+            public int width() { return gameMap.getWidth(); }
+            public int height() { return gameMap.getHeight(); }
+            public boolean canStand(double x, double y, double radius) {
+                return gameMap.canStand(x, y, radius);
+            }
+            public boolean hitByBullet(double x, double y, int damage) {
+                return gameMap.hitByBullet(x, y, damage);
+            }
+            public void damageArea(Hitbox hitbox, int damage) {
+                gameMap.damageArea(hitbox::intersects, damage);
+            }
+        });
+        gameMap.setHooks(new MapHooks() {
+            @Override public void onRoomEnter(Room room) { spawnRoomMonsters(room); }
+            @Override public void damagePlayer(int amount, String source) {
+                gsm.gp.getPlayer().takeDamage(amount);
+            }
+            @Override public void damageMonstersInRadius(double x, double y, double radius,
+                                                          int amount, String source) {
+                for (Monster monster : gsm.gp.getMonsters()) {
+                    if (monster.isAlive() && Math.hypot(monster.x() - x, monster.y() - y) <= radius + monster.radius()) {
+                        monster.takeDamage(amount);
+                    }
+                }
+            }
+            @Override public void slowPlayer(double seconds, String source) {
+                mapSlowSeconds = Math.max(mapSlowSeconds, seconds);
+            }
+            @Override public void poisonPlayer(double seconds, String source) {
+                poisonSeconds = Math.max(poisonSeconds, seconds);
+            }
+            @Override public void onExplosion(double x, double y, double radius, String source) {
+                requestScreenShake(5);
+            }
+            @Override public void onLevelChange(int level) {
+                weaponManager.onPause(wielderView, context);
+                gsm.gp.getMonsters().clear();
+                roomMonsters.clear();
+                combatTargets.clear();
+                context.setTarget(null);
+                mapSlowSeconds = poisonSeconds = poisonTick = 0;
+                gsm.gp.placePlayerAtSpawn();
+                updateCamera();
+            }
+            @Override public void onGameFinished() {
+                finished = true;
+                cancelMouseInput();
+                onMessage("Đã hoàn thành cả 5 màn! Nhấn Esc để về menu.");
+            }
+            @Override public void onMessage(String text) {
+                mapMessage = text;
+                messageSeconds = 4;
+            }
+        });
+    }
+
+    private void spawnRoomMonsters(Room room) {
+        int count = room.isBoss() ? 1 : switch (room.getType()) {
+            case "large" -> 3;
+            case "medium" -> 2;
+            default -> 1;
+        };
+        List<Monster> spawned = new ArrayList<>();
+        for (double[] point : gameMap.getSpawnPoints(room, count)) {
+            Monster monster = MonsterCatalog.create(gsm.gp.getSelectedMonsterIndex(), gsm.gp,
+                    gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                    (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+            spawned.add(monster);
+            gsm.gp.getMonsters().add(monster);
+        }
+        roomMonsters.put(room, spawned);
+    }
+
+    private void updateRoomProgress() {
+        Room room = gameMap.getActiveRoom();
+        if (room == null) return;
+        List<Monster> occupants = roomMonsters.get(room);
+        if (occupants == null || occupants.stream().anyMatch(Monster::isAlive)) return;
+        gameMap.clearRoom();
+        if (room.isCleared()) roomMonsters.remove(room);
+        else spawnRoomMonsters(room); // The final boss has three phases.
+    }
+
+    private void updateCamera() {
+        Player player = gsm.gp.getPlayer();
+        cameraX = Math.max(0, Math.min(gameMap.getWidth() - GamePanel.GAME_WIDTH,
+                player.getX() + GamePanel.TILE_SIZE / 2.0 - GamePanel.GAME_WIDTH / 2.0));
+        cameraY = Math.max(0, Math.min(gameMap.getHeight() - GamePanel.GAME_HEIGHT,
+                player.getY() + GamePanel.TILE_SIZE / 2.0 - GamePanel.GAME_HEIGHT / 2.0));
+        context.setCamera(cameraX, cameraY);
     }
 
     @Override
     public void update(double deltaSeconds) {
+        if (finished) return;
         if(hitStopRemaining>0){hitStopRemaining=Math.max(0,hitStopRemaining-deltaSeconds);return;}
         double simulationDelta=deltaSeconds;
         if(slowMotionRemaining>0){simulationDelta*=slowMotionFactor;slowMotionRemaining=Math.max(0,slowMotionRemaining-deltaSeconds);if(slowMotionRemaining==0)slowMotionFactor=1;}
         Player player = gsm.gp.getPlayer();
         combatControl.player=player;
         combatControl.update(simulationDelta);
+        messageSeconds = Math.max(0, messageSeconds - simulationDelta);
+        mapSlowSeconds = Math.max(0, mapSlowSeconds - simulationDelta);
+        if (poisonSeconds > 0) {
+            double poisonedDelta = Math.min(poisonSeconds, simulationDelta);
+            poisonSeconds = Math.max(0, poisonSeconds - simulationDelta);
+            poisonTick += poisonedDelta;
+            if (poisonTick >= 1) {
+                player.takeDamage(1);
+                poisonTick -= 1;
+            }
+        } else poisonTick = 0;
         if (shakeRemaining > 0) shakeRemaining = Math.max(0, shakeRemaining - simulationDelta);
         else shakeStrength = 0;
         shakePhase += simulationDelta;
         if (player != null) {
-            if(!combatControl.movementLocked())player.update(simulationDelta,combatControl.movementSpeedMultiplier());
+            if(player.hp > 0 && !combatControl.movementLocked())player.update(simulationDelta,
+                    combatControl.movementSpeedMultiplier() * (mapSlowSeconds > 0 ? .5 : 1));
         }
+        gameMap.update(simulationDelta, player.getX() + GamePanel.TILE_SIZE / 2.0,
+                player.getY() + GamePanel.TILE_SIZE / 2.0);
+        updateCamera();
         // Cập nhật quái vật (khi pause, hàm này không được gọi nên quái đứng yên)
         gsm.gp.updateMonsters();
         refreshCombatTargets();
         if (player != null) weaponManager.update(simulationDelta,wielderView,context);
+        updateRoomProgress();
+        updateCamera();
         context.update(simulationDelta);
         effects.update(simulationDelta);
     }
@@ -81,6 +213,9 @@ public class PlayState extends GameState {
                     world.translate(Math.sin(shakePhase * 43) * shakeStrength * fade,
                             Math.cos(shakePhase * 37) * shakeStrength * fade);
                 }
+                gameMap.draw(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
+                world.translate(-cameraX, -cameraY);
+                gsm.gp.drawMonsters(world, drawHitboxes);
                 weaponManager.drawUnder(world,wielderView,context);
                 var oldComposite=world.getComposite();
                 world.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,(float)combatControl.opacity()));
@@ -91,8 +226,9 @@ public class PlayState extends GameState {
                 world.setComposite(oldComposite);
                 if(drawHitboxes){
                     world.setColor(new Color(255,80,70,170));
-                    world.drawOval(aimX-18,aimY-18,36,36);
-                    world.drawLine((int)wielderView.x()+14,(int)wielderView.y()+14,aimX,aimY);
+                    int cursorX = (int) context.worldX(aimX), cursorY = (int) context.worldY(aimY);
+                    world.drawOval(cursorX-18,cursorY-18,36,36);
+                    world.drawLine((int)wielderView.x()+14,(int)wielderView.y()+14,cursorX,cursorY);
                     world.setColor(new Color(70,245,255,220));
                     world.drawRect((int)Math.round(player.getX()),(int)Math.round(player.getY()),
                             GamePanel.TILE_SIZE,GamePanel.TILE_SIZE);
@@ -100,18 +236,37 @@ public class PlayState extends GameState {
                 effects.draw(world);
                 weaponManager.drawTop(world,wielderView,context);
                 context.drawHitboxes(world);
+                world.translate(cameraX, cameraY);
+                gameMap.drawOverlay(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
             } finally {
                 world.dispose();
             }
         }
 
-        // Vẽ quái vật
-        gsm.gp.drawMonsters(g2, drawHitboxes);
         if (player != null) hud.draw(g2, weaponManager.current(), player);
+        gameMap.drawMinimap(g2, GamePanel.GAME_WIDTH - 190, 44, 180, 128);
+        g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        g2.setColor(new Color(10, 12, 18, 200));
+        g2.fillRoundRect(GamePanel.GAME_WIDTH - 260, 178, 250, 28, 8, 8);
+        g2.setColor(new Color(255, 231, 178));
+        g2.drawString("Màn " + (gameMap.getLevel() + 1) + " · " + gameMap.getLevelName(),
+                GamePanel.GAME_WIDTH - 250, 197);
+        if (messageSeconds > 0 || finished) {
+            int width = g2.getFontMetrics().stringWidth(mapMessage) + 24;
+            int x = (GamePanel.GAME_WIDTH - width) / 2;
+            g2.setColor(new Color(10, 12, 18, 210));
+            g2.fillRoundRect(x, 92, width, 30, 10, 10);
+            g2.setColor(Color.WHITE);
+            g2.drawString(mapMessage, x + 12, 112);
+        }
     }
 
     @Override
     public void keyPressed(int k) {
+        if (finished) {
+            if (k == KeyEvent.VK_ESCAPE) gsm.showMenu();
+            return;
+        }
         if (k == KeyEvent.VK_ESCAPE) {
             Player player=gsm.gp.getPlayer();if(player!=null)weaponManager.onPause(wielderView,context);
             requestSlowMotion(0,1);
@@ -129,7 +284,7 @@ public class PlayState extends GameState {
     }
 
     @Override public void mouseMoved(int x,int y){aimX=x;aimY=y;selectCombatTarget();}
-    @Override public void mousePressed(int x,int y){aimX=x;aimY=y;selectCombatTarget();weaponManager.setBasicAttackHeld(true);weaponManager.cast(0,wielderView);}
+    @Override public void mousePressed(int x,int y){if(finished)return;aimX=x;aimY=y;selectCombatTarget();weaponManager.setBasicAttackHeld(true);weaponManager.cast(0,wielderView);}
     @Override public void mouseReleased(int x,int y){aimX=x;aimY=y;weaponManager.setBasicAttackHeld(false);}
     @Override public void cancelMouseInput(){weaponManager.setBasicAttackHeld(false);}
 
