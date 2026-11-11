@@ -3,6 +3,7 @@ package entity;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.BasicStroke;
+import java.awt.image.BufferedImage;
 
 import Main.GamePanel;
 import entity.combat.CombatTarget;
@@ -88,6 +89,10 @@ public class Monster implements CombatTarget {
     private int healthBarWidth = 96;
     private int healthBarTopOffset = 52;
     private double combatHitRadius = 32;
+
+    // Dịch tâm vòng tròn trúng đòn theo chiều dọc (pixel). Âm = lên trên.
+    // Do fitCombatHitboxToSprite() đặt để vòng tròn nằm giữa model.
+    private double combatOffsetY = 0;
 
     // =====================================
     // 3. HIỆU ỨNG KHI CHẾT
@@ -631,7 +636,7 @@ public class Monster implements CombatTarget {
     }
 
     @Override public double x() { return x + solidOffsetX + solidWidth / 2.0; }
-    @Override public double y() { return y + solidOffsetY + solidHeight / 2.0; }
+    @Override public double y() { return y + solidOffsetY + solidHeight / 2.0 + combatOffsetY; }
     @Override public double radius() { return combatHitRadius; }
     @Override public long deathRevision() { return isDead() || state == MonsterState.DEAD ? 1 : 0; }
     @Override public boolean isAlive() { return hp > 0 && state != MonsterState.DEAD; }
@@ -742,6 +747,7 @@ public class Monster implements CombatTarget {
     protected int getHpBarOffsetY() {
         return 0;
     }
+    
 
     protected int getHealthBarY(int barHeight) {
         return y - healthBarTopOffset - barHeight / 2 + 8 + getHpBarOffsetY();
@@ -754,6 +760,124 @@ public class Monster implements CombatTarget {
 
     public final void setCombatHitRadius(double radius) {
         combatHitRadius = Math.max(1, radius);
+    }
+
+    /**
+     * Đo vùng pixel nhìn thấy của sprite, rồi đặt tâm + bán kính vòng tròn
+     * trúng đòn cho vừa model. (Frame ĐÃ PHÓNG TO sẵn.)
+     *
+     * frames  : các frame đã phóng to, hướng phải (thường là idle)
+     * anchorX : cột trong frame trùng với giữa ô quái (x + TILE/2)
+     * groundY : hàng trong frame trùng với đáy ô quái (y + TILE)
+     * fill    : 1.0 = vòng vừa chạm mép model, <1 hẹp hơn, >1 rộng hơn
+     */
+    protected final void fitCombatHitboxToSprite(
+            BufferedImage[] frames, int anchorX, int groundY, double fill) {
+
+        fitCombatHitboxToSprite(frames, anchorX, groundY, 1.0, fill);
+    }
+
+    /**
+     * Như trên, nhưng frame CHƯA phóng to: anchorX, groundY tính theo pixel
+     * ảnh gốc, scale là hệ số phóng to lúc vẽ (DRAW_SCALE).
+     */
+    protected final void fitCombatHitboxToSprite(
+            BufferedImage[] frames, int anchorX, int groundY,
+            double scale, double fill) {
+
+        double halfW = 0;
+        double top = Double.POSITIVE_INFINITY;
+        double bottom = Double.NEGATIVE_INFINITY;
+
+        for (BufferedImage f : frames) {
+
+            if (f == null) continue;
+
+            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE;
+            int maxX = -1, maxY = -1;
+
+            for (int py = 0; py < f.getHeight(); py++) {
+                for (int px = 0; px < f.getWidth(); px++) {
+                    if (((f.getRGB(px, py) >>> 24) & 0xFF) > 40) {
+                        minX = Math.min(minX, px);
+                        maxX = Math.max(maxX, px);
+                        minY = Math.min(minY, py);
+                        maxY = Math.max(maxY, py);
+                    }
+                }
+            }
+
+            if (maxX < 0) continue;   // frame trống
+
+            halfW = Math.max(halfW,
+                    Math.max(anchorX - minX, maxX + 1 - anchorX) * scale);
+            top = Math.min(top, (minY - groundY) * scale);
+            bottom = Math.max(bottom, (maxY + 1 - groundY) * scale);
+        }
+
+        applyFittedHitbox(halfW, top, bottom, fill);
+    }
+
+    /**
+     * Dành cho quái vẽ thẳng từ sprite sheet.
+     *
+     * frames : mỗi frame { x0, x1, anchorX, y0, y1 } (x1, y1 bao gồm pixel cuối,
+     *          anchorX là tọa độ tuyệt đối trên sheet, đáy ô nằm ngay dưới y1)
+     * scale  : hệ số phóng to lúc vẽ (DRAW_SCALE)
+     * fill   : 1.0 = vòng vừa chạm mép model
+     */
+    protected final void fitCombatHitboxToSheet(
+            BufferedImage sheet, int[][] frames, double scale, double fill) {
+
+        double halfW = 0;
+        double top = Double.POSITIVE_INFINITY;
+        double bottom = Double.NEGATIVE_INFINITY;
+
+        for (int[] f : frames) {
+
+            int x0 = Math.max(0, f[0]);
+            int x1 = Math.min(sheet.getWidth() - 1, f[1]);
+            int y0 = Math.max(0, f[3]);
+            int y1 = Math.min(sheet.getHeight() - 1, f[4]);
+
+            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE;
+            int maxX = -1, maxY = -1;
+
+            for (int py = y0; py <= y1; py++) {
+                for (int px = x0; px <= x1; px++) {
+                    if (((sheet.getRGB(px, py) >>> 24) & 0xFF) > 40) {
+                        minX = Math.min(minX, px);
+                        maxX = Math.max(maxX, px);
+                        minY = Math.min(minY, py);
+                        maxY = Math.max(maxY, py);
+                    }
+                }
+            }
+
+            if (maxX < 0) continue;   // frame trống
+
+            double ground = f[4] + 1;
+
+            halfW = Math.max(halfW,
+                    Math.max(f[2] - minX, maxX + 1 - f[2]) * scale);
+            top = Math.min(top, (minY - ground) * scale);
+            bottom = Math.max(bottom, (maxY + 1 - ground) * scale);
+        }
+
+        applyFittedHitbox(halfW, top, bottom, fill);
+    }
+
+    // top, bottom: mép trên/dưới của model so với đáy ô (âm = phía trên)
+    private void applyFittedHitbox(
+            double halfW, double top, double bottom, double fill) {
+
+        if (Double.isInfinite(top) || Double.isInfinite(bottom)) return;
+
+        double centerY = GamePanel.TILE_SIZE + (top + bottom) / 2.0;
+        double halfH = (bottom - top) / 2.0;
+
+        combatOffsetY = centerY - (solidOffsetY + solidHeight / 2.0);
+        combatHitRadius = Math.max(1, Math.max(halfW, halfH) * fill);
     }
 
     public final void drawHealthBarOverlay(Graphics2D g2) {

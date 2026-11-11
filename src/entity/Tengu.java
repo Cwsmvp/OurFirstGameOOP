@@ -367,6 +367,11 @@ public class Tengu extends Monster {
                 DEAD.length * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadTenguSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (sheet != null) {
+            fitCombatHitboxToSheet(sheet, IDLE, DRAW_SCALE, 1.0);
+        }
     }
 
     // ==========================================

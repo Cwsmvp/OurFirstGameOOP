@@ -265,6 +265,19 @@ public class Necromancer extends Monster {
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadSpritesOnce();
+
+        // Hitbox ôm sát model: tự đo từ frame idle (frame chưa phóng to)
+        if (idleFrames != null && idleFrames.length > 0) {
+            int fitSrcSize = idleFrames[0].getHeight();
+
+            fitCombatHitboxToSprite(
+                    idleFrames,
+                    fitSrcSize / 2 + ANCHOR_X_OFFSET,
+                    fitSrcSize / 2 + GROUND_Y_OFFSET,
+                    DRAW_SCALE,
+                    1.0
+            );
+        }
     }
 
     // ==========================================

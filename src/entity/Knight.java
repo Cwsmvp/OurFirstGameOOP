@@ -1,4 +1,3 @@
-
 package entity;
 
 import Main.GamePanel;
@@ -155,6 +154,16 @@ public class Knight extends Monster {
                 + BLINK_TIME_MS;
 
         loadKnightSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (idleFrames[0][0] != null) {
+            fitCombatHitboxToSprite(
+                    idleFrames[0],
+                    (int) Math.round(ANCHOR_X * DRAW_SCALE),
+                    (int) Math.round(GROUND_Y * DRAW_SCALE),
+                    1.0
+            );
+        }
     }
 
     // ==========================================

@@ -118,7 +118,7 @@ public class Omukade extends Monster {
     private static final long BLINK_TIME_MS = 600;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = 0;
 
     // Omukade đang quay sang trái hay phải (sprite gốc quay sang TRÁI)
     private boolean facingLeft = true;
@@ -221,6 +221,10 @@ public class Omukade extends Monster {
                 DEAD.length * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadOmukadeSprites();
+         // Hitbox ôm sát model: tự đo từ frame idle
+        if (sheet != null) {
+            fitCombatHitboxToSheet(sheet, IDLE, DRAW_SCALE, 1.0);
+        }
     }
 
     // ==========================================
@@ -263,22 +267,36 @@ public class Omukade extends Monster {
 
     private InputStream openImage(String fileName) throws IOException {
 
-        InputStream stream =
-                getClass().getResourceAsStream("/" + SPRITE_FOLDER + "/" + fileName);
+        // 1) Trong classpath (res được đánh dấu là Resources Root)
+        String[] resourcePaths = {
+                "/" + SPRITE_FOLDER + "/" + fileName,
+                "/res/" + SPRITE_FOLDER + "/" + fileName
+        };
 
-        if (stream != null) {
-            return stream;
+        for (String resource : resourcePaths) {
+            InputStream stream = getClass().getResourceAsStream(resource);
+            if (stream != null) {
+                return stream;
+            }
         }
 
-        Path path = Path.of("res", "Monster", "Omukade", fileName);
+        // 2) Trên ổ đĩa, tính từ thư mục chạy chương trình
+        Path[] diskPaths = {
+                Path.of("res", "Monster", "Omukade", fileName),
+                Path.of("src", "res", "Monster", "Omukade", fileName),
+                Path.of("Monster", "Omukade", fileName)
+        };
 
-        if (Files.isRegularFile(path)) {
-            return Files.newInputStream(path);
+        StringBuilder tried = new StringBuilder();
+
+        for (Path path : diskPaths) {
+            if (Files.isRegularFile(path)) {
+                return Files.newInputStream(path);
+            }
+            tried.append("\n  - ").append(path.toAbsolutePath());
         }
 
-        throw new IOException(
-                "Không tìm thấy " + fileName + " tại " + path.toAbsolutePath()
-        );
+        throw new IOException("Không tìm thấy " + fileName + ". Đã thử:" + tried);
     }
 
     // ==========================================
@@ -314,7 +332,7 @@ public class Omukade extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -543,7 +561,7 @@ public class Omukade extends Monster {
     // Không nhận sát thương khi đã chìm xuống đất, và mấy frame đầu lúc chui lên
     private boolean isUntargetable() {
 
-        long elapsed = System.currentTimeMillis() - actionStart;
+        long elapsed = now() - actionStart;
 
         switch (action) {
 
@@ -570,7 +588,7 @@ public class Omukade extends Monster {
 
         hp -= damage;
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (hp <= 0) {
 
@@ -593,52 +611,35 @@ public class Omukade extends Monster {
     @Override
     public void update() {
 
-        long now = System.currentTimeMillis();
+        // Chảy máu chạy độc lập với Omukade  [CHẢY MÁU]
+        processBleed(now());
 
-        // Chảy máu của Player chạy độc lập với Omukade  [CHẢY MÁU]
-        processBleed(now);
+        // Monster.update() lo: đồng hồ game, pause, chết, choáng/trói/đẩy lùi
+        super.update();
+    }
 
-        if (state == MonsterState.DEAD || hp <= 0) {
-            return;
-        }
+    @Override
+    protected void updateBehavior() {
 
-        // Đang làm một hành động: không bị ngắt
+        long now = now();
+
+        // Đang làm một hành động (chui xuống / chui lên / nghỉ): không bị ngắt
         if (action != Action.NONE) {
-
-            if (updateCombatEffects(FRAME_MS / 1000.0)) {
-                return;
-            }
-
             updateAction(now);
             return;
         }
 
-        // Bị đánh: Monster lo phần choáng rồi chuyển lại CHASE
-        if (state == MonsterState.HURT) {
+        // IDLE / PATROL / HURT: để Monster lo (đứng nghỉ, đi tuần, phát hiện Player...)
+        if (state == MonsterState.IDLE
+                || state == MonsterState.PATROL
+                || state == MonsterState.HURT) {
 
-            super.update();
+            super.updateBehavior();
             updateSide();
             syncStateTime();
-
-            return;
         }
 
-        // Chưa phát hiện Player: đứng chờ (idle)
-        if (state == MonsterState.IDLE) {
-
-            super.update();
-            updateSide();
-            syncStateTime();
-
-            // Vừa phát hiện Player: chui xuống đất
-            if (state == MonsterState.CHASE) {
-                startAction(Action.BURROW, now);
-            }
-
-            return;
-        }
-
-        // Đang truy đuổi và rảnh: chui xuống đất, chui lên ở chỗ Player
+        // Đã phát hiện Player (hoặc hết choáng): chui xuống đất rồi chui lên ở chỗ Player
         if (state == MonsterState.CHASE) {
             startAction(Action.BURROW, now);
         }
@@ -791,7 +792,7 @@ public class Omukade extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (state == MonsterState.DEAD) {
 

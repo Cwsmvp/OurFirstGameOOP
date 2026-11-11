@@ -167,6 +167,17 @@ public class Goblin extends Monster {
                 + BLINK_TIME_MS;
 
         loadSpritesOnce();
+
+        // Hitbox ôm sát model: tự đo từ frame idle (frame chưa phóng to)
+        if (idleFrames != null && idleFrames.length > 0) {
+            fitCombatHitboxToSprite(
+                    idleFrames,
+                    ANCHOR_X,
+                    GROUND_Y,
+                    DRAW_SCALE,
+                    1.0
+            );
+        }
     }
 
     // ==========================================

@@ -133,7 +133,7 @@ public class GamePanel extends JPanel {
 
         for (Monster monster : monsters) {
             monster.draw(g2);
-            monster.drawHealthBarOverlay(g2);
+            //monster.drawHealthBarOverlay(g2);
             if (drawHitboxes) monster.drawDebugHitboxes(g2);
         }
     }

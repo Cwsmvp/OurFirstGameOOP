@@ -92,6 +92,18 @@ public class StoneGolem extends Monster {
     private static final int ANCHOR_X = 48 - CROP_X;
     private static final int GROUND_Y = 30;
 
+    // Hàng pixel của ĐÁY CHÂN thật trong frame đã cắt (hàng chân trong ô 100x100 trừ CROP_Y).
+    // GROUND_Y chỉ là điểm neo để vẽ (tâm thân), KHÔNG phải mặt đất.
+    // Các hiệu ứng đo "từ mặt đất" (MUZZLE_UP, ARM_UP, vụ nổ) phải dùng FEET_Y.
+    // Golem là khối đá LƠ LỬNG (không có chân): mặt đất nằm DƯỚI đáy thân một đoạn.
+    // Giá trị 72 được hiệu chỉnh theo ảnh chạy trước đây: với MUZZLE_UP = 59 thì
+    // tinh thể trúng đúng vị trí trên thân. Muốn nâng/hạ tất cả hiệu ứng: đổi số này.
+    private static final int FEET_Y = 72;
+
+    // Vụ nổ đập đất hạ thấp thêm bấy nhiêu pixel sprite so với mặt đất,
+    // để nằm dưới thân Golem như trước đây (0 = đáy vụ nổ trùng mặt đất)
+    private static final int EXPLOSION_DROP = 17;
+
     // Tính theo pixel sprite gốc, đo từ ANCHOR_X và từ mặt đất:
     //   Tinh thể (nơi phát laser): lệch +3 ngang, cao 59 px
     //   Bàn tay lúc ném: lệch +29 ngang, cao 57 px
@@ -386,6 +398,15 @@ public class StoneGolem extends Monster {
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadGolemSprites();
+         // Hitbox ôm sát model: tự đo từ frame idle
+        if (idleFrames != null && idleFrames[0] != null) {
+            fitCombatHitboxToSprite(
+                    idleFrames[0],
+                    (int) Math.round(ANCHOR_X * DRAW_SCALE),
+                    (int) Math.round(GROUND_Y * DRAW_SCALE),
+                    1.0
+            );
+        }
     }
 
     // ==========================================
@@ -711,6 +732,50 @@ public class StoneGolem extends Monster {
     // 11. TIỆN ÍCH VỊ TRÍ
     // ==========================================
 
+    // Điểm vụ nổ đập đất rơi xuống nằm THẤP hơn ô Golem một đoạn này (pixel màn hình).
+    // Golem phải đứng CAO hơn Player đúng đoạn này thì vụ nổ mới rơi trúng Player.
+    private double getAttackOffsetY() {
+        return (FEET_Y - GROUND_Y + EXPLOSION_DROP) * DRAW_SCALE;
+    }
+
+    // Monster căn hàng theo y của Player. Golem phải đứng CAO hơn Player đúng
+    // getAttackOffsetY() thì vụ nổ mới rơi trúng, nên tự tính lại độ lệch ở đây.
+    // (isFeetAligned và moveVerticallyToAlign của Monster đều gọi hàm này.)
+    @Override
+    protected double getFeetDy() {
+        return (getPlayer().getY() + ALIGN_Y_OFFSET) - (y + getAttackOffsetY());
+    }
+
+    // Đuổi theo điểm "cao hơn Player một đoạn getAttackOffsetY()" thay vì đuổi
+    // thẳng vào Player như chasePlayer() của Monster (hàm đó private nên không sửa được).
+    private void chaseAttackPoint() {
+
+        double dx = getPlayer().getX() - x;
+        double dy = getPlayer().getY() - (y + getAttackOffsetY());
+
+        double distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance <= 0) {
+            return;
+        }
+
+        int step = Math.max(1, chaseSpeed);
+
+        tryMove(
+                (int) Math.round(dx / distance * step),
+                (int) Math.round(dy / distance * step)
+        );
+    }
+
+    // Khoảng cách tính từ điểm vụ nổ rơi xuống tới Player (dùng cho đòn cận chiến)
+    private double meleeDistanceToPlayer() {
+
+        double dx = getPlayer().getX() - x;
+        double dy = getPlayer().getY() - (y + getAttackOffsetY());
+
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
     private double distanceToPlayer() {
 
         double dx = getPlayer().getX() - x;
@@ -735,13 +800,18 @@ public class StoneGolem extends Monster {
         return y + GamePanel.TILE_SIZE + GROUND_OFFSET;
     }
 
+    // Đáy chân thật của sprite trên màn hình (dùng cho laser, cánh tay, vụ nổ)
+    private double feetScreenY() {
+        return groundScreenY() + (FEET_Y - GROUND_Y) * DRAW_SCALE;
+    }
+
     // Tinh thể trên người: nơi phát quả cầu và tia laser
     private double muzzleX() {
         return bodyCenterX() + forward() * MUZZLE_DX * DRAW_SCALE;
     }
 
     private double muzzleY() {
-        return groundScreenY() - MUZZLE_UP * DRAW_SCALE;
+        return feetScreenY() - MUZZLE_UP * DRAW_SCALE;
     }
 
     // Khoảng cách từ điểm (px, py) đến đoạn thẳng (x1,y1)-(x2,y2)
@@ -816,14 +886,14 @@ public class StoneGolem extends Monster {
     }
 
     // Chọn chiêu khi đang đuổi Player và đã hết nghỉ giữa chiêu
-    private void chooseAttack(long now, double dist) {
+    private void chooseAttack(long now, double dist, double meleeDist) {
 
         if (now - lastActionEnd < ACTION_GAP_MS) {
             return;
         }
 
         // Sát bên Player: chỉ đập đất, chưa hồi thì đợi
-        if (dist <= MELEE_REACH) {
+        if (meleeDist <= MELEE_REACH) {
 
             // Phải cùng hàng với Player mới đập (chưa cùng hàng thì update() lo căn hàng)
             if (isFeetAligned(ALIGN_ENTER_TOLERANCE)
@@ -978,7 +1048,7 @@ public class StoneGolem extends Monster {
 
         // Vụ nổ nằm ngay chỗ nắm đấm
         double blastX = bodyCenterX() + forward() * FIST_DX * DRAW_SCALE;
-        double blastBottom = groundScreenY();
+        double blastBottom = feetScreenY() + EXPLOSION_DROP * DRAW_SCALE;
 
         explosions.add(new Explosion(blastX, blastBottom, now));
 
@@ -1000,7 +1070,7 @@ public class StoneGolem extends Monster {
 
     // Độ cao đường bay của cánh tay (ngang bàn tay lúc Golem giơ tay ra)
     private double armLaneY() {
-        return groundScreenY() - ARM_UP * DRAW_SCALE;
+        return feetScreenY() - ARM_UP * DRAW_SCALE;
     }
 
     private void spawnArm() {
@@ -1162,6 +1232,12 @@ public class StoneGolem extends Monster {
         return (int) Math.round(groundScreenY() - GROUND_Y * DRAW_SCALE);
     }
 
+    // Sprite có khoảng trong suốt phía trên đầu: kéo thanh máu xuống sát đầu hơn (chỉnh nếu cần)
+    @Override
+    protected int getHpBarOffsetY() {
+        return 25;
+    }
+
     @Override
     protected int getHealthBarY(int barHeight) {
         return getModelDrawY() - barHeight - 4 + getHpBarOffsetY();
@@ -1227,6 +1303,7 @@ public class StoneGolem extends Monster {
         }
 
         double dist = distanceToPlayer();
+        double meleeDist = meleeDistanceToPlayer();
 
         // Đang đuổi Player trong tầm giao tranh, hết hiệu lực và hết hồi: kích hoạt Armed
         if (state == MonsterState.CHASE
@@ -1237,15 +1314,19 @@ public class StoneGolem extends Monster {
         }
 
         // Đã tới sát Player thì đứng lại chờ hồi chiêu, không đi xuyên vào người
-        if (state == MonsterState.CHASE && dist <= MELEE_REACH * 0.85) {
+        if (state == MonsterState.CHASE && meleeDist <= MELEE_REACH * 0.85) {
             updateFacingDirection();
 
             // Chưa cùng hàng với Player thì đi dọc cho đáy hai model ngang nhau
             if (!isFeetAligned(ALIGN_ENTER_TOLERANCE)) {
                 moveVerticallyToAlign();
             }
+        } else if (state == MonsterState.CHASE) {
+            // Đuổi theo điểm cao hơn Player một đoạn để vụ nổ đập đất rơi trúng
+            updateFacingDirection();
+            chaseAttackPoint();
         } else {
-            // Phát hiện Player, đuổi theo (nhanh hơn tốc độ cơ bản) nằm trong Monster
+            // IDLE / PATROL / HURT: phát hiện Player, đi tuần... nằm trong Monster
             super.updateBehavior();
         }
 
@@ -1253,7 +1334,7 @@ public class StoneGolem extends Monster {
         syncStateTime();
 
         if (state == MonsterState.CHASE) {
-            chooseAttack(now, dist);
+            chooseAttack(now, dist, meleeDist);
         }
     }
 
@@ -1296,21 +1377,8 @@ public class StoneGolem extends Monster {
 
         BufferedImage frame = getCurrentFrame();
 
-        int tileSize = GamePanel.TILE_SIZE;
-
-        // Điểm neo ở mặt đất dưới Golem
-        int centerX = x + tileSize / 2;
-        int groundY = y + tileSize + GROUND_OFFSET;
-
-        // Căn thân vào giữa ô. Frame lật ngang thì cột thân cũng đối xứng
-        int anchor = facingLeft
-                ? frame.getWidth() - (int) Math.round((ANCHOR_X + 1) * DRAW_SCALE)
-                : (int) Math.round(ANCHOR_X * DRAW_SCALE);
-
-        int drawX = centerX - anchor;
-        int drawY = groundY - (int) Math.round(GROUND_Y * DRAW_SCALE);
-
-        g2.drawImage(frame, drawX, drawY, null);
+        // Dùng chung công thức với thanh máu / aim để model không bao giờ lệch nhau
+        g2.drawImage(frame, getModelDrawX(), getModelDrawY(), null);
     }
 
     // Quả cầu tích năng lượng ở tinh thể

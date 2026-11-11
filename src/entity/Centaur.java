@@ -196,6 +196,10 @@ public class Centaur extends Monster {
     // Attack 1: 11 frame đầu là windup, phần còn lại là strike
     private static final int ATTACK_WINDUP_FRAMES = 11;
 
+    // Phải bằng ATTACK_HIT_TIME_FRACTION trong Monster (private nên khai báo lại ở đây):
+    // thời điểm gây sát thương nằm ở 65% chu kỳ đánh
+    private static final double ATTACK_HIT_FRACTION = 0.65;
+
     private BufferedImage sheet;
 
     private boolean spritesLoaded = false;
@@ -326,6 +330,11 @@ public class Centaur extends Monster {
                 + BLINK_TIME_MS;
 
         loadCentaurSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (sheet != null) {
+            fitCombatHitboxToSheet(sheet, IDLE, DRAW_SCALE, 1.0);
+        }
     }
 
     // ==========================================
@@ -534,39 +543,51 @@ public class Centaur extends Monster {
     }
 
     /*
-     * Animation đánh thường bám theo thời điểm gây sát thương:
-     *  - Ngay sau khi trúng đòn : chạy phần STRIKE (lao tới chém)
-     *  - Gần tới đòn kế tiếp    : chạy phần WINDUP (dựng người giương giáo)
-     *  - Khoảng giữa            : giữ tư thế đầu tiên
+     * Animation đánh thường chạy LIÊN TỤC theo đúng chu kỳ đánh của Monster:
+     *
+     *   chu kỳ = attackCooldown (Monster.attackPlayer)
+     *   đến 65% chu kỳ : windup (frame 0..10), kết thúc đúng lúc gây sát thương
+     *   từ 65% đến hết : strike (frame 11..16), rồi sang chu kỳ mới là windup ngay
+     *
+     * Không còn đoạn "giữ tư thế đầu" nên không bị khựng giữa hai đòn.
+     * Mốc chu kỳ lấy từ lúc vào trạng thái ATTACK, và được căn lại mỗi lần
+     * trúng đòn (lastHitTime) để không bị lệch dần.
      */
     private int[] getAttackFrame(long now) {
 
-        long sinceHit = now - lastHitTime;
+        long cast = Math.max(1, attackCooldown);
+        long hitMs = Math.round(cast * ATTACK_HIT_FRACTION);
 
-        if (sinceHit >= 0 && sinceHit < STRIKE_MS) {
+        long cycleStart = stateStartTime;
+
+        // Đã trúng đòn trong lần ATTACK này: căn chu kỳ theo lúc trúng
+        if (lastHitTime >= stateStartTime) {
+            cycleStart = lastHitTime - hitMs;
+        }
+
+        long phase = Math.floorMod(now - cycleStart, cast);
+
+        if (phase < hitMs) {
+
+            // Windup: dàn đều 11 frame trong khoảng từ đầu chu kỳ đến lúc gây sát thương
+            long index = phase * ATTACK_WINDUP_FRAMES / Math.max(1, hitMs);
 
             return clampFrame(
                     ATTACK,
-                    ATTACK_WINDUP_FRAMES + sinceHit / ATTACK_FRAME_MS
+                    Math.min(ATTACK_WINDUP_FRAMES - 1, index)
             );
         }
 
-        long timeToNextHit = attackCooldown - sinceHit;
+        // Strike: dàn đều các frame còn lại trong phần chu kỳ sau lúc gây sát thương
+        int strikeFrames = ATTACK.length - ATTACK_WINDUP_FRAMES;
+        long strikeSpan = Math.max(1, cast - hitMs);
 
-        if (timeToNextHit < WINDUP_MS) {
+        long index = (phase - hitMs) * strikeFrames / strikeSpan;
 
-            long windupElapsed = WINDUP_MS - timeToNextHit;
-
-            return clampFrame(
-                    ATTACK,
-                    Math.min(
-                            ATTACK_WINDUP_FRAMES - 1,
-                            windupElapsed / ATTACK_FRAME_MS
-                    )
-            );
-        }
-
-        return ATTACK[0];
+        return clampFrame(
+                ATTACK,
+                ATTACK_WINDUP_FRAMES + Math.min(strikeFrames - 1, index)
+        );
     }
 
     // ==========================================

@@ -134,6 +134,16 @@ public class Shardsoul extends Monster {
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadShardsoulSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (idleFrames[0][0] != null) {
+            fitCombatHitboxToSprite(
+                    idleFrames[0],
+                    (int) Math.round(ANCHOR_X * DRAW_SCALE),
+                    (int) Math.round(GROUND_Y * DRAW_SCALE),
+                    1.0
+            );
+        }
     }
 
     // ==========================================

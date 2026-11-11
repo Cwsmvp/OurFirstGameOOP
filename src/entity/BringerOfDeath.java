@@ -2,6 +2,7 @@ package entity;
 
 import Main.GamePanel;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -48,11 +49,15 @@ public class BringerOfDeath extends Monster {
     private static final int SIDE_ORIGINAL = 0;
     private static final int SIDE_FLIPPED = 1;
 
-    // Vị trí chân quái trong frame (tỉ lệ theo chiều cao). Chỉnh nếu quái bị lệch.
-    private static final double GROUND_RATIO = 0.80;
+    // true : thân quái nằm đúng TÂM Ô (cả ngang lẫn dọc)
+    // false: chân quái đứng đúng ĐÁY Ô (giống các quái khác)
+    private static final boolean ANCHOR_TO_TILE_CENTER = true;
 
     // Vị trí "mặt đất" của cổng spell trong frame spell (tỉ lệ theo chiều cao).
     private static final double SPELL_GROUND_RATIO = 0.75;
+
+    // Bật để vẽ đường đỏ tại tâm ô của quái (kiểm tra model có trùng tâm không)
+    private static final boolean DEBUG_ANCHOR = false;
 
     private BufferedImage[][] idleFrames;
     private BufferedImage[][] walkFrames;
@@ -63,6 +68,42 @@ public class BringerOfDeath extends Monster {
 
     // Spell không cần lật
     private BufferedImage[] spellFrames;
+
+    /*
+     * Điểm neo ngang của từng animation (pixel trong frame đã phóng to):
+     * trọng tâm phần thân dưới của quái, tính tự động từ ảnh.
+     * Frame trong file thường có quái KHÔNG nằm giữa ảnh, nên nếu căn giữa
+     * theo bề rộng ảnh thì model bị lệch trái/phải. Dùng điểm neo này
+     * để thân quái luôn trùng tâm ô, kể cả khi lật hướng.
+     * Mảng [side]: SIDE_ORIGINAL / SIDE_FLIPPED.
+     */
+    private AnimInfo idleInfo;
+    private AnimInfo walkInfo;
+    private AnimInfo attackInfo;
+    private AnimInfo hurtInfo;
+    private AnimInfo deadInfo;
+    private AnimInfo castInfo;
+    private double spellAnchor;
+
+    // Nửa chiều cao thân quái lúc Idle (từ tâm thân tới chân)
+    private double bodyHalfHeight;
+
+    // Điểm neo của frame đang được chọn (getCurrentFrame cập nhật)
+    private double currentAnchorX = 0;
+    private double currentBottomY = 0;
+
+    // Thông tin căn chỉnh của một animation
+    private static class AnimInfo {
+        final double[] anchorX;   // [side] điểm neo ngang
+        final double bottomY;     // mép dưới (chân) trung bình
+        final double centerY;     // tâm dọc của thân trung bình
+
+        AnimInfo(double[] anchorX, double bottomY, double centerY) {
+            this.anchorX = anchorX;
+            this.bottomY = bottomY;
+            this.centerY = centerY;
+        }
+    }
 
     private boolean spritesLoaded = false;
 
@@ -169,6 +210,18 @@ public class BringerOfDeath extends Monster {
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle.
+        // Thân quái lúc Idle nằm giữa ô theo chiều dọc, nên hàng pixel nằm
+        // ngay đáy ô = tâm thân + nửa ô.
+        if (spritesLoaded && idleInfo != null) {
+            fitCombatHitboxToSprite(
+                    idleFrames[SIDE_ORIGINAL],
+                    (int) Math.round(idleInfo.anchorX[SIDE_ORIGINAL]),
+                    (int) Math.round(idleInfo.centerY + GamePanel.TILE_SIZE / 2.0),
+                    1.0
+            );
+        }
     }
 
     // ==========================================
@@ -187,6 +240,16 @@ public class BringerOfDeath extends Monster {
             castFrames = loadAnimation("Cast", CAST_COUNT, true);
 
             spellFrames = loadAnimation("Spell", SPELL_COUNT, false)[SIDE_ORIGINAL];
+
+            idleInfo = computeInfo(idleFrames);
+            walkInfo = computeInfo(walkFrames);
+            attackInfo = computeInfo(attackFrames);
+            hurtInfo = computeInfo(hurtFrames);
+            deadInfo = computeInfo(deadFrames);
+            castInfo = computeInfo(castFrames);
+            spellAnchor = averageCentroidX(spellFrames);
+
+            bodyHalfHeight = idleInfo.bottomY - idleInfo.centerY;
 
             spritesLoaded = true;
 
@@ -257,7 +320,7 @@ public class BringerOfDeath extends Monster {
     }
 
     // ==========================================
-    // 6. PHÓNG TO VÀ LẬT FRAME
+    // 6. PHÓNG TO, LẬT FRAME VÀ TÍNH ĐIỂM NEO
     // ==========================================
 
     private static BufferedImage scaleFrame(BufferedImage src, double scale) {
@@ -298,6 +361,134 @@ public class BringerOfDeath extends Monster {
         return out;
     }
 
+    // Thông tin căn chỉnh cho cả ảnh gốc và ảnh lật của một animation
+    private static AnimInfo computeInfo(BufferedImage[][] animation) {
+
+        double[] vertical = averageVertical(animation[SIDE_ORIGINAL]);
+
+        return new AnimInfo(
+                new double[] {
+                    averageCentroidX(animation[SIDE_ORIGINAL]),
+                    averageCentroidX(animation[SIDE_FLIPPED])
+                },
+                vertical[0],
+                vertical[1]
+        );
+    }
+
+    // Trung bình {mép dưới, tâm dọc} của phần quái trên mọi frame
+    private static double[] averageVertical(BufferedImage[] frames) {
+
+        double sumBottom = 0;
+        double sumCenter = 0;
+        int count = 0;
+
+        for (BufferedImage f : frames) {
+
+            int w = f.getWidth();
+            int h = f.getHeight();
+
+            int minY = h;
+            int maxY = -1;
+
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+
+                    if ((f.getRGB(px, py) >>> 24) > 32) {
+
+                        if (py < minY) {
+                            minY = py;
+                        }
+
+                        if (py > maxY) {
+                            maxY = py;
+                        }
+                    }
+                }
+            }
+
+            if (maxY < 0) {
+                continue;
+            }
+
+            sumBottom += maxY + 1;
+            sumCenter += (minY + maxY + 1) / 2.0;
+            count++;
+        }
+
+        if (count == 0) {
+            return new double[] { frames[0].getHeight(), frames[0].getHeight() / 2.0 };
+        }
+
+        return new double[] { sumBottom / count, sumCenter / count };
+    }
+
+    /*
+     * Trọng tâm ngang của nửa DƯỚI phần quái (thân/áo choàng, không tính
+     * cán lưỡi hái vươn ra), lấy trung bình trên mọi frame của animation
+     * để quái không bị rung khi frame đổi.
+     */
+    private static double averageCentroidX(BufferedImage[] frames) {
+
+        double sum = 0;
+        int count = 0;
+
+        for (BufferedImage f : frames) {
+
+            int w = f.getWidth();
+            int h = f.getHeight();
+
+            int minY = h;
+            int maxY = -1;
+
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+
+                    if ((f.getRGB(px, py) >>> 24) > 32) {
+
+                        if (py < minY) {
+                            minY = py;
+                        }
+
+                        if (py > maxY) {
+                            maxY = py;
+                        }
+                    }
+                }
+            }
+
+            if (maxY < 0) {
+                continue;
+            }
+
+            int startY = minY + (maxY - minY) / 2;
+
+            double sumX = 0;
+            long pixels = 0;
+
+            for (int py = startY; py <= maxY; py++) {
+                for (int px = 0; px < w; px++) {
+
+                    if ((f.getRGB(px, py) >>> 24) > 32) {
+                        sumX += px + 0.5;
+                        pixels++;
+                    }
+                }
+            }
+
+            if (pixels > 0) {
+                sum += sumX / pixels;
+                count++;
+            }
+        }
+
+        if (count == 0) {
+            return frames[0].getWidth() / 2.0;
+        }
+
+        return sum / count;
+    }
+
     // ==========================================
     // 7. HƯỚNG TRÁI / PHẢI
     // ==========================================
@@ -330,6 +521,22 @@ public class BringerOfDeath extends Monster {
         }
     }
 
+    // Lấy frame và ghi nhớ điểm neo tương ứng
+    private BufferedImage pick(
+            BufferedImage[][] animation,
+            AnimInfo info,
+            int side,
+            int index
+    ) {
+
+        BufferedImage[] frames = animation[side];
+
+        currentAnchorX = info.anchorX[side];
+        currentBottomY = info.bottomY;
+
+        return frames[Math.max(0, Math.min(index, frames.length - 1))];
+    }
+
     private BufferedImage getCurrentFrame() {
 
         int side = currentSide();
@@ -340,51 +547,47 @@ public class BringerOfDeath extends Monster {
         // Đang Cast (không áp dụng khi bị đánh / chết)
         if (casting && state != MonsterState.HURT && state != MonsterState.DEAD) {
 
-            BufferedImage[] frames = castFrames[side];
             int index = (int) ((now - castStartTime) / CAST_FRAME_MS);
 
-            return frames[Math.max(0, Math.min(index, frames.length - 1))];
+            return pick(castFrames, castInfo, side, index);
         }
 
         switch (state) {
 
             case CHASE: {
-                BufferedImage[] frames = walkFrames[side];
-                return frames[(int) ((elapsed / WALK_FRAME_MS) % frames.length)];
+                int index = (int) ((elapsed / WALK_FRAME_MS) % walkFrames[side].length);
+                return pick(walkFrames, walkInfo, side, index);
             }
 
             case ATTACK: {
                 // Một vòng 10 frame = một chu kỳ hồi chiêu
                 long phase = elapsed % attackCooldown;
 
-                BufferedImage[] frames = attackFrames[side];
-                int index = (int) (phase * frames.length / attackCooldown);
+                int index = (int) (phase * attackFrames[side].length / attackCooldown);
 
-                return frames[Math.min(index, frames.length - 1)];
+                return pick(attackFrames, attackInfo, side, index);
             }
 
             case HURT: {
                 long hurtElapsed = now - hurtStartTime;
 
-                BufferedImage[] frames = hurtFrames[side];
-                int index = (int) (hurtElapsed * frames.length / hurtDuration);
+                int index = (int) (hurtElapsed * hurtFrames[side].length / hurtDuration);
 
-                return frames[Math.max(0, Math.min(index, frames.length - 1))];
+                return pick(hurtFrames, hurtInfo, side, index);
             }
 
             case DEAD: {
                 long deadElapsed = now - deathStartTime;
 
-                BufferedImage[] frames = deadFrames[side];
                 int index = (int) (deadElapsed / DEAD_FRAME_MS);
 
-                return frames[Math.max(0, Math.min(index, frames.length - 1))];
+                return pick(deadFrames, deadInfo, side, index);
             }
 
             case IDLE:
             default: {
-                BufferedImage[] frames = idleFrames[side];
-                return frames[(int) ((elapsed / IDLE_FRAME_MS) % frames.length)];
+                int index = (int) ((elapsed / IDLE_FRAME_MS) % idleFrames[side].length);
+                return pick(idleFrames, idleInfo, side, index);
             }
         }
     }
@@ -570,18 +773,25 @@ public class BringerOfDeath extends Monster {
         }
     }
 
-    // ==========================================
-    // 11. NHẬN SÁT THƯƠNG (miễn nhiễm khi đang ẩn)
+        // ==========================================
+    // 11. NHẬN SÁT THƯƠNG (miễn nhiễm khi đang Cast hoặc đang ẩn)
     // ==========================================
 
     @Override
     public void takeDamage(int damage) {
 
-        if (vanished) {
+        // Từ lúc bắt đầu Cast tới lúc hiện lại (Cast -> ẩn -> hiện) đều không nhận sát thương
+        if (isInvulnerable()) {
             return;
         }
 
         super.takeDamage(damage);
+    }
+
+    // Đang Cast hoặc đang ẩn thì miễn nhiễm sát thương
+    // (public để Player / UI kiểm tra được, ví dụ hiện chữ "Immune")
+    public boolean isInvulnerable() {
+        return casting || vanished;
     }
 
     // ==========================================
@@ -600,7 +810,7 @@ public class BringerOfDeath extends Monster {
 
         return base;
     }
-    
+
     // Monster gọi hàm này ngay sau khi trừ máu Player
     @Override
     protected void onAttackPerformed() {
@@ -635,8 +845,9 @@ public class BringerOfDeath extends Monster {
 
             BufferedImage frame = spellFrames[index];
 
-            // Căn giữa frame theo tâm Player
-            int drawX = (int) Math.round(s.centerX - frame.getWidth() / 2.0);
+            // Căn tâm cổng theo điểm neo (không theo bề rộng ảnh) để
+            // cổng nằm đúng tâm Player
+            int drawX = (int) Math.round(s.centerX - spellAnchor);
             int drawY = (int) Math.round(
                     s.centerY - frame.getHeight() * SPELL_GROUND_RATIO
             );
@@ -682,14 +893,29 @@ public class BringerOfDeath extends Monster {
 
         int tileSize = GamePanel.TILE_SIZE;
 
-        // Điểm neo ở chân quái: giữa ô theo chiều ngang, đáy ô theo chiều dọc
         int centerX = x + tileSize / 2;
-        int groundY = y + tileSize + GROUND_OFFSET;
 
-        int drawX = centerX - frame.getWidth() / 2;
-        int drawY = groundY - (int) Math.round(frame.getHeight() * GROUND_RATIO);
+        // Đường chân của quái:
+        //  - ANCHOR_TO_TILE_CENTER: thân quái (lúc Idle) nằm giữa ô theo chiều dọc
+        //  - ngược lại: chân đứng đúng đáy ô
+        double feetY = ANCHOR_TO_TILE_CENTER
+                ? y + tileSize / 2.0 + bodyHalfHeight + GROUND_OFFSET
+                : y + tileSize + GROUND_OFFSET;
+
+        int groundY = (int) Math.round(feetY);
+
+        // Thân quái (điểm neo của frame) trùng với centerX,
+        // chân quái (mép dưới của frame) nằm trên đường chân
+        int drawX = centerX - (int) Math.round(currentAnchorX);
+        int drawY = (int) Math.round(feetY - currentBottomY);
 
         g2.drawImage(frame, drawX, drawY, null);
+
+        if (DEBUG_ANCHOR) {
+            g2.setColor(Color.RED);
+            g2.drawLine(centerX, y, centerX, y + tileSize);
+            g2.drawLine(x, y + tileSize / 2, x + tileSize, y + tileSize / 2);
+        }
 
         // Spell vẽ sau cùng để nằm đè lên quái
         drawSpells(g2);
