@@ -1,4 +1,3 @@
-
 package entity;
 
 import Main.GamePanel;
@@ -269,6 +268,7 @@ public class KingOni extends Monster {
     ) {
 
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.kingOniBaseSpeed = Math.max(1, speed);
 
@@ -282,6 +282,26 @@ public class KingOni extends Monster {
                 + BLINK_TIME_MS;
 
         loadKingOniSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (sheet != null) {
+            int[][] kingOniIdleRects = new int[IDLE.length][];
+
+            for (int k = 0; k < IDLE.length; k++) {
+                Frame idleFrame = IDLE[k];
+
+                // Frame này có x1, y1 không bao gồm pixel cuối; anchorX tính từ x0
+                kingOniIdleRects[k] = new int[] {
+                    idleFrame.x0,
+                    idleFrame.x1 - 1,
+                    idleFrame.x0 + idleFrame.anchorX,
+                    idleFrame.y0,
+                    idleFrame.y1 - 1
+                };
+            }
+
+            fitCombatHitboxToSheet(sheet, kingOniIdleRects, DRAW_SCALE, 1.0);
+        }
     }
 
     // ==========================================

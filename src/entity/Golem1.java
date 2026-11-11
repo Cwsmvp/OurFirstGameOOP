@@ -98,7 +98,7 @@ public class Golem1 extends Monster {
     // ==========================================
 
     // Hệ số phóng to sprite pixel-art. Dùng số nguyên 2.0, 3.0 cho nét đẹp nhất.
-    private static final double DRAW_SCALE = 1.2;
+    private static final double DRAW_SCALE = 1.5;
 
     // Chân golem nằm thấp hơn đáy ô TILE_SIZE bao nhiêu pixel (chỉnh nếu bị lệch)
     private static final int GROUND_OFFSET = 0;
@@ -124,6 +124,7 @@ public class Golem1 extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(SLOW_CHASE_SPEED);
 
         // Golem chậm, trâu, đánh đau
         this.attackCooldown = 1100;
@@ -148,7 +149,13 @@ public class Golem1 extends Monster {
             loadStrip(ATTACK_FILE, ATTACK_COUNT, attackFrames);
             loadStrip(HURT_FILE, HURT_COUNT, hurtFrames);
             loadStrip(DEAD_FILE, DEAD_COUNT, deadFrames);
-
+            // Khớp hitbox với thân Golem (dùng frame idle hướng phải)
+            fitCombatHitboxToSprite(
+                idleFrames[SIDE_RIGHT],
+                (int) Math.round(ANCHOR_X * DRAW_SCALE),
+                (int) Math.round(GROUND_Y * DRAW_SCALE),
+                1.0
+            );
             spritesLoaded = true;
 
             System.out.println("Golem1 sprite loaded successfully!");

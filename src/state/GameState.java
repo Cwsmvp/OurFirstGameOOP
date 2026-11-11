@@ -9,7 +9,7 @@ public abstract class GameState {
         this.gsm = gsm;
     }
 
-    public abstract void update();
+    public abstract void update(double deltaSeconds);
     public abstract void draw(Graphics2D g2);
     public abstract void keyPressed(int k);
     public abstract void keyReleased(int k);

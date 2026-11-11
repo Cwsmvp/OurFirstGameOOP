@@ -150,8 +150,6 @@ public class Gollux extends Monster {
     // Máu được cộng vào ở frame này (frame loé sáng, đếm từ 0)
     private static final int HEAL_APPLY_FRAME = 19;
 
-    private final int chaseSpeed;
-
     private int hitCounter = 0;
     private boolean healing = false;
     private boolean healApplied = false;
@@ -175,9 +173,7 @@ public class Gollux extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
-
-        // Cùng công thức với Monster: tốc độ đuổi = tốc độ cơ bản + 2
-        this.chaseSpeed = Math.max(1, speed) + 2;
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         // Chậm, trâu, đánh đau. Một chu kỳ = một vòng animation của một đòn
         this.attackCooldown = 1500;
@@ -186,6 +182,16 @@ public class Gollux extends Monster {
         this.deathAnimationDuration = DEATH_FADE_MS;
 
         loadGolluxSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (idleFrames != null && idleFrames[0] != null && idleFrames[0][0] != null) {
+            fitCombatHitboxToSprite(
+                    idleFrames[0],
+                    (int) Math.round(ANCHOR_X * DRAW_SCALE),
+                    idleFrames[0][0].getHeight(),   // bàn chân ở dòng dưới cùng
+                    1.0
+            );
+        }
     }
 
     // ==========================================
@@ -211,8 +217,7 @@ public class Gollux extends Monster {
             hitFrames = loadStrip(HIT_FILE, HIT_COUNT,
                     CELL_WIDE, CROP_X_WIDE, CROP_Y, CROP_W, CROP_H);
 
-            healFrames = loadStrip(HEAL_FILE, HEAL_COUNT,
-                    CELL_HEAL, CROP_X_HEAL, CROP_Y_HEAL, CROP_W, CROP_H_HEAL);
+            healFrames = loadHealStrip();
 
             spritesLoaded = true;
 
@@ -309,7 +314,103 @@ public class Gollux extends Monster {
         return result;
     }
 
-    // Đổi pixel trắng thành trong suốt
+    // Ảnh healing: không giả định cứng kích thước ô hay cột thân. Chiều rộng ô lấy
+    // bằng (chiều rộng ảnh / số frame), cột thân đo từ frame đầu (lúc chưa có mảnh vỡ),
+    // vùng cắt đo theo pixel thật của MỌI frame và đối xứng quanh cột thân.
+    // Nhờ vậy dù ảnh có kích thước khác dự kiến thì frame vẫn đứng yên một chỗ,
+    // không bị trượt như đang lướt sheet.
+    private BufferedImage[][] loadHealStrip() throws IOException {
+
+        BufferedImage strip;
+
+        try (InputStream stream = openImage(HEAL_FILE)) {
+            strip = ImageIO.read(stream);
+        }
+
+        if (strip == null) {
+            throw new IOException(HEAL_FILE + " không phải ảnh hợp lệ");
+        }
+
+        if (!strip.getColorModel().hasAlpha()) {
+            strip = removeWhiteBackground(strip);
+        }
+
+        int cellW = strip.getWidth() / HEAL_COUNT;
+        int cellH = strip.getHeight();
+
+        System.out.println("[Gollux] " + HEAL_FILE + ": ảnh " + strip.getWidth() + "x"
+                + strip.getHeight() + " -> ô " + cellW + "x" + cellH);
+
+        if (cellW < 8 || cellH < 8) {
+            throw new IOException(HEAL_FILE + " quá nhỏ: " + strip.getWidth()
+                    + "x" + strip.getHeight());
+        }
+
+        // Cột thân = giữa vùng có hình của frame đầu tiên
+        int bodyMinX = cellW;
+        int bodyMaxX = -1;
+
+        for (int py = 0; py < cellH; py++) {
+            for (int px = 0; px < cellW; px++) {
+                if ((strip.getRGB(px, py) >>> 24) > 8) {
+                    bodyMinX = Math.min(bodyMinX, px);
+                    bodyMaxX = Math.max(bodyMaxX, px);
+                }
+            }
+        }
+
+        if (bodyMaxX < 0) {
+            throw new IOException(HEAL_FILE + ": frame đầu tiên rỗng");
+        }
+
+        int center = (bodyMinX + bodyMaxX) / 2;
+
+        // Vùng có hình của mọi frame, tính so với cột thân
+        int minY = cellH;
+        int reachLeft = 0;
+        int reachRight = 0;
+
+        for (int i = 0; i < HEAL_COUNT; i++) {
+            for (int py = 0; py < cellH; py++) {
+                for (int px = 0; px < cellW; px++) {
+
+                    if ((strip.getRGB(i * cellW + px, py) >>> 24) > 8) {
+                        minY = Math.min(minY, py);
+                        reachLeft = Math.max(reachLeft, center - px);
+                        reachRight = Math.max(reachRight, px - center);
+                    }
+                }
+            }
+        }
+
+        int half = Math.max(reachLeft, reachRight) + 2;
+        half = Math.max(1, Math.min(half, Math.min(center, cellW - center)));
+
+        int top = Math.max(0, minY - 2);
+
+        BufferedImage[][] result = new BufferedImage[2][HEAL_COUNT];
+
+        for (int i = 0; i < HEAL_COUNT; i++) {
+
+            BufferedImage cell = strip.getSubimage(
+                    i * cellW + center - half,
+                    top,
+                    half * 2,
+                    cellH - top
+            );
+
+            BufferedImage right = scaleFrame(cell);
+
+            result[SIDE_RIGHT][i] = right;
+            result[SIDE_LEFT][i] = flipHorizontal(right);
+        }
+
+        return result;
+    }
+
+    // Đổi pixel trắng thành trong suốt.
+    // Ngưỡng 240 (không phải 250): ảnh healing có nhiều pixel viền gần trắng
+    // như (249,255,255) nếu giữ lại sẽ thành các chấm trắng quanh thân đá.
     private static BufferedImage removeWhiteBackground(BufferedImage src) {
 
         int w = src.getWidth();
@@ -326,7 +427,7 @@ public class Gollux extends Monster {
                 int g = (rgb >> 8) & 0xFF;
                 int b = rgb & 0xFF;
 
-                if (r >= 250 && g >= 250 && b >= 250) {
+                if (r >= 240 && g >= 240 && b >= 240) {
                     out.setRGB(px, py, 0x00000000);
                 } else {
                     out.setRGB(px, py, 0xFF000000 | (rgb & 0x00FFFFFF));
@@ -629,9 +730,16 @@ public class Gollux extends Monster {
         int groundY = y + tileSize + GROUND_OFFSET;
 
         // Căn thân vào giữa ô. Frame lật ngang thì cột thân cũng đối xứng
-        int anchor = facingLeft
-                ? frame.getWidth() - (int) Math.round((ANCHOR_X + 1) * DRAW_SCALE)
-                : (int) Math.round(ANCHOR_X * DRAW_SCALE);
+        int anchor;
+
+        if (healing && state != MonsterState.DEAD) {
+            // Frame healing cắt đối xứng quanh cột thân nên neo ở giữa frame
+            anchor = frame.getWidth() / 2;
+        } else {
+            anchor = facingLeft
+                    ? frame.getWidth() - (int) Math.round((ANCHOR_X + 1) * DRAW_SCALE)
+                    : (int) Math.round(ANCHOR_X * DRAW_SCALE);
+        }
 
         int drawX = centerX - anchor;
 

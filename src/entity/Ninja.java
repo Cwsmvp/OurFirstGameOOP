@@ -130,9 +130,6 @@ public class Ninja extends Monster {
     private long attackEndTime = 0;
     private boolean hitApplied = false;
 
-    // Monster giữ chaseSpeed ở dạng private nên lưu lại bản riêng
-    private final int chaseSpeedValue;
-
     // Ninja đang quay sang trái hay phải
     private boolean facingLeft = false;
 
@@ -155,8 +152,7 @@ public class Ninja extends Monster {
     ) {
 
         super(gp, player, x, y, speed, maxHp, damage);
-
-        this.chaseSpeedValue = Math.max(1, speed) + 2;
+        configureChaseSpeed(FAST_CHASE_SPEED);
 
         // Thời gian choáng
         this.hurtDuration = HURT_TIME_MS;
@@ -168,6 +164,17 @@ public class Ninja extends Monster {
                 + BLINK_TIME_MS;
 
         loadSpritesOnce();
+
+        // Hitbox ôm sát model: tự đo từ frame idle (frame chưa phóng to)
+        if (idleFrames != null && idleFrames.length > 0) {
+            fitCombatHitboxToSprite(
+                    idleFrames,
+                    ANCHOR_X,
+                    GROUND_Y,
+                    DRAW_SCALE,
+                    1.0
+            );
+        }
     }
 
     // ==========================================
@@ -297,13 +304,17 @@ public class Ninja extends Monster {
 
         if (state == MonsterState.ATTACK) {
 
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                return;
+            }
+
             // Monster.attackPlayer() là private và đánh ngay lập tức nên
             // Ninja tự xử lý đòn đánh để sát thương khớp với lúc xích bay ra
             updateAttack();
 
         } else {
 
-            // IDLE, CHASE, HURT: dùng AI của Monster. Bị đánh thì ngắt đòn đang vung
+            // AI chung xử lý di chuyển; sát thương thường không ngắt đòn.
             attacking = false;
             super.update();
         }
@@ -325,7 +336,7 @@ public class Ninja extends Monster {
             if (!isPlayerInAttackRange()
                     || !isFeetAligned(ALIGN_LEAVE_TOLERANCE)) {
                 state = MonsterState.CHASE;
-                speed = chaseSpeedValue;
+                speed = chaseSpeed;
                 return;
             }
 

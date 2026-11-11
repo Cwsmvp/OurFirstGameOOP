@@ -200,6 +200,7 @@ public class BringerOfDeath extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.attackCooldown = 1000;
         this.spellDamage = damage * 2;
@@ -209,6 +210,18 @@ public class BringerOfDeath extends Monster {
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle.
+        // Thân quái lúc Idle nằm giữa ô theo chiều dọc, nên hàng pixel nằm
+        // ngay đáy ô = tâm thân + nửa ô.
+        if (spritesLoaded && idleInfo != null) {
+            fitCombatHitboxToSprite(
+                    idleFrames[SIDE_ORIGINAL],
+                    (int) Math.round(idleInfo.anchorX[SIDE_ORIGINAL]),
+                    (int) Math.round(idleInfo.centerY + GamePanel.TILE_SIZE / 2.0),
+                    1.0
+            );
+        }
     }
 
     // ==========================================
@@ -719,6 +732,11 @@ public class BringerOfDeath extends Monster {
             return;
         }
 
+        if (casting && updateCombatEffects(FRAME_MS / 1000.0)) {
+            cancelCast();
+            return;
+        }
+
         // Bị đánh: hủy Cast, để Monster xử lý choáng
         if (state == MonsterState.HURT) {
 
@@ -755,18 +773,25 @@ public class BringerOfDeath extends Monster {
         }
     }
 
-    // ==========================================
-    // 11. NHẬN SÁT THƯƠNG (miễn nhiễm khi đang ẩn)
+        // ==========================================
+    // 11. NHẬN SÁT THƯƠNG (miễn nhiễm khi đang Cast hoặc đang ẩn)
     // ==========================================
 
     @Override
     public void takeDamage(int damage) {
 
-        if (vanished) {
+        // Từ lúc bắt đầu Cast tới lúc hiện lại (Cast -> ẩn -> hiện) đều không nhận sát thương
+        if (isInvulnerable()) {
             return;
         }
 
         super.takeDamage(damage);
+    }
+
+    // Đang Cast hoặc đang ẩn thì miễn nhiễm sát thương
+    // (public để Player / UI kiểm tra được, ví dụ hiện chữ "Immune")
+    public boolean isInvulnerable() {
+        return casting || vanished;
     }
 
     // ==========================================

@@ -129,6 +129,7 @@ public class Slime extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(SLOW_CHASE_SPEED);
 
         // Slime yếu và chậm: đánh chậm, sát thương thấp
         this.attackCooldown = 1000;

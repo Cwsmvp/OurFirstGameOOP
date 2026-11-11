@@ -1,34 +1,9 @@
 package Main;
 
-import entity.BigMinotaur;
-import entity.BringerOfDeath;
-import entity.Centaur;
-import entity.DarkElf;
-import entity.Flyeye;
-import entity.Goblin;
-import entity.Golem1;
-import entity.Gollux;
-import entity.KingLion;
-import entity.KingOni;
-import entity.Kitsune;
-import entity.Knight;
-import entity.Minotaur;
 import entity.Monster;
+import entity.MonsterCatalog;
 import entity.MonsterState;
-import entity.Necromancer;
-import entity.Ninja;
-import entity.Omukade;
-import entity.Oni;
-import entity.Orc;
 import entity.Player;
-import entity.Shardsoul;
-import entity.Skeleton;
-import entity.Slime;
-import entity.StoneGolem;
-import entity.Tengu;
-import entity.Valentine;
-import entity.ValentineTest;
-import entity.Worm;
 import state.GameStateManager;
 
 import java.util.ArrayList;
@@ -75,13 +50,14 @@ public class GamePanel extends JPanel {
     private long accumulatedNanos;
     private boolean showFps;
     private boolean menuEffectsEnabled = true;
+    private int selectedMonsterIndex = 21;
     private long fpsSampleNanos;
     private int frameCount;
     private int currentFps;
 
     public GamePanel() {
         setPreferredSize(new Dimension(GAME_WIDTH, GAME_HEIGHT));
-        setBackground(Color.BLACK);
+        setBackground(new Color(72, 72, 72));
         setDoubleBuffered(true);
         setFocusable(true);
 
@@ -98,7 +74,6 @@ public class GamePanel extends JPanel {
     // Khởi tạo game
     public void setupGame() {
         player = new Player(keyHandler);
-
         spawnMonsters();
 
         gameStateManager.showMenu();
@@ -112,17 +87,29 @@ public class GamePanel extends JPanel {
     // Tạo lại toàn bộ quái (phải gọi sau khi đã có player).
     // Có thể gọi lại khi bắt đầu ván mới.
     public void spawnMonsters() {
-
         monsters.clear();
+        if (player != null) {
+            monsters.add(MonsterCatalog.create(selectedMonsterIndex, this, player, 350, 400));
+        }
+    }
 
-        
-        monsters.add(new BringerOfDeath(this, player, 350, 400));
+    public void startGame() {
+        player = new Player(keyHandler);
+        spawnMonsters();
+        gameStateManager.changeState(new state.PlayState(gameStateManager));
+        requestFocusInWindow();
+    }
 
-        
-      
-        // Ví dụ thêm quái khác:
-        // monsters.add(new KingLion(this, player, 500, 200));
-        // monsters.add(new Monster(this, player, 300, 200, 2));
+    public String getSelectedMonsterName() {
+        return MonsterCatalog.name(selectedMonsterIndex);
+    }
+
+    public int getSelectedMonsterIndex() {
+        return selectedMonsterIndex;
+    }
+
+    public void setSelectedMonsterIndex(int index) {
+        selectedMonsterIndex = Math.floorMod(index, MonsterCatalog.size());
     }
 
     // Cho phép Player / đạn truy cập danh sách quái để gây sát thương
@@ -147,10 +134,12 @@ public class GamePanel extends JPanel {
     }
 
     // PlayState gọi trong hàm draw (và cả khi pause nếu vẫn muốn thấy quái)
-    public void drawMonsters(Graphics2D g2) {
+    public void drawMonsters(Graphics2D g2, boolean drawHitboxes) {
 
         for (Monster monster : monsters) {
             monster.draw(g2);
+            //monster.drawHealthBarOverlay(g2);
+            if (drawHitboxes) monster.drawDebugHitboxes(g2);
         }
     }
 
@@ -338,7 +327,7 @@ public class GamePanel extends JPanel {
 
         int updates = 0;
         while (accumulatedNanos >= UPDATE_NANOS && updates < MAX_UPDATES_PER_TICK) {
-            gameStateManager.update();
+            gameStateManager.update(UPDATE_NANOS / 1_000_000_000.0);
             accumulatedNanos -= UPDATE_NANOS;
             updates++;
         }

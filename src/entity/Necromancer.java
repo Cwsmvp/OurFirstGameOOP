@@ -238,9 +238,6 @@ public class Necromancer extends Monster {
     private double impactY = 0;
     private long impactStartTime = 0;
 
-    // Tốc độ đuổi (Monster giữ chaseSpeed ở dạng private nên lưu lại bản riêng)
-    private final int chaseSpeedValue;
-
     private boolean facingLeft = false;
 
     // ==========================================
@@ -261,14 +258,26 @@ public class Necromancer extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
-
-        this.chaseSpeedValue = Math.max(1, speed) + 2;
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.hurtDuration = HURT_TIME_MS;
         this.deathAnimationDuration =
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadSpritesOnce();
+
+        // Hitbox ôm sát model: tự đo từ frame idle (frame chưa phóng to)
+        if (idleFrames != null && idleFrames.length > 0) {
+            int fitSrcSize = idleFrames[0].getHeight();
+
+            fitCombatHitboxToSprite(
+                    idleFrames,
+                    fitSrcSize / 2 + ANCHOR_X_OFFSET,
+                    fitSrcSize / 2 + GROUND_Y_OFFSET,
+                    DRAW_SCALE,
+                    1.0
+            );
+        }
     }
 
     // ==========================================
@@ -442,10 +451,15 @@ public class Necromancer extends Monster {
             // Phát hiện Player trong tầm đánh xa
             if (distanceToPlayer() <= FAR_RANGE) {
                 state = MonsterState.CHASE;
-                speed = chaseSpeedValue;
+                speed = chaseSpeed;
             }
 
         } else if (state == MonsterState.ATTACK) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                updateProjectile();
+                return;
+            }
 
             // Monster.attackPlayer() là private và đánh ngay lập tức nên
             // Necromancer tự xử lý đòn đánh để khớp với animation
@@ -453,7 +467,7 @@ public class Necromancer extends Monster {
 
         } else {
 
-            // CHASE, HURT: dùng AI của Monster. Bị đánh thì ngắt phép đang niệm
+            // Dùng AI chung khi không niệm; sát thương thường không ngắt cast.
             castType = CastType.NONE;
             super.update();
         }
@@ -475,7 +489,7 @@ public class Necromancer extends Monster {
 
             if (!isPlayerInAttackRange()) {
                 state = MonsterState.CHASE;
-                speed = chaseSpeedValue;
+                speed = chaseSpeed;
                 return;
             }
 

@@ -128,6 +128,7 @@ public class Flyeye extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(FAST_CHASE_SPEED);
 
         // Cắn nhanh, sát thương nhẹ
         this.attackCooldown = 600;
@@ -137,6 +138,16 @@ public class Flyeye extends Monster {
                 DEAD_COUNT * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadFlyeyeSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (flyFrames[0][0] != null) {
+            fitCombatHitboxToSprite(
+                    flyFrames[0],
+                    (int) Math.round(ANCHOR_X * DRAW_SCALE),
+                    (int) Math.round(ANCHOR_Y * DRAW_SCALE + GamePanel.TILE_SIZE / 2.0),
+                    1.0
+            );
+        }
     }
 
     // ==========================================

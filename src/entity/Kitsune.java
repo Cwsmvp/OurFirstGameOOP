@@ -137,8 +137,6 @@ public class Kitsune extends Monster {
     private static final double FIREBALL_HIT_RADIUS =
             GamePanel.TILE_SIZE * 0.5;
 
-    private final int chaseSpeed;
-
     // Mỗi chu kỳ Attack_1 chỉ bắn một quả
     private long lastFiredCycle = -1;
 
@@ -200,9 +198,7 @@ public class Kitsune extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
-
-        // Tốc độ đuổi theo Player
-        this.chaseSpeed = Math.max(1, speed) + 2;
+        configureChaseSpeed(FAST_CHASE_SPEED);
 
         // Một chu kỳ tấn công = một vòng Attack_1
         this.attackCooldown =
@@ -778,6 +774,10 @@ public class Kitsune extends Monster {
 
         // ATTACK do Kitsune tự xử lý
         if (state == MonsterState.ATTACK) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                return;
+            }
 
             updateAttack(now);
 

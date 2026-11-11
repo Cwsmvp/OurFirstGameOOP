@@ -268,11 +268,17 @@ public class KingLion extends Monster {
             int damage
     ) {
         super(gp, player, x, y, speed, maxHp, damage);
+        configureChaseSpeed(STANDARD_CHASE_SPEED);
 
         this.deathAnimationDuration =
                 DEAD.length * DEAD_FRAME_MS + DEAD_HOLD_MS + BLINK_TIME_MS;
 
         loadKingLionSprites();
+
+        // Hitbox ôm sát model: tự đo từ frame idle
+        if (sheet != null) {
+            fitCombatHitboxToSheet(sheet, IDLE, DRAW_SCALE, 1.0);
+        }
     }
 
     // ==========================================
@@ -841,6 +847,11 @@ public class KingLion extends Monster {
 
         // Đang làm một chiêu: không bị ngắt
         if (action != Action.NONE) {
+
+            if (updateCombatEffects(FRAME_MS / 1000.0)) {
+                moving = false;
+                return;
+            }
 
             updateAction(now);
             moving = false;
