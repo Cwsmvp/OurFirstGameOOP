@@ -41,6 +41,11 @@ public final class EffectManager {
         for (int i = texts.size()-1; i >= 0; i--) { FloatingText t=texts.get(i); t.life-=dt;t.y-=24*dt;if(t.life<=0)texts.remove(i); }
     }
     public void draw(Graphics2D g) {
+        drawAirEffects(g);
+        drawWorldUi(g);
+    }
+
+    public void drawAirEffects(Graphics2D g) {
         Composite previousComposite = g.getComposite();
         try {
             for (Particle p : particles) {
@@ -56,6 +61,14 @@ public final class EffectManager {
                     g.drawLine((int) p.x, (int) p.y - size, (int) p.x, (int) p.y + size);
                 }
             }
+        } finally {
+            g.setComposite(previousComposite);
+        }
+    }
+
+    public void drawWorldUi(Graphics2D g) {
+        Composite previousComposite = g.getComposite();
+        try {
             for (FloatingText t : texts) {
                 int alpha = (int) (255 * Math.min(1, t.life / .25));
                 g.setComposite(ALPHA[alpha]);

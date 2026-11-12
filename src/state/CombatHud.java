@@ -50,7 +50,7 @@ final class CombatHud {
     void draw(Graphics2D g, Weapon weapon, Player player) {
         int screenWidth = GamePanel.GAME_WIDTH;
         int screenHeight = GamePanel.GAME_HEIGHT;
-        int hubWidth = 400;
+        int hubWidth = 300;
         int hubHeight = (int) Math.round(HUB_SOURCE_HEIGHT * hubWidth / (double) HUB_SOURCE_WIDTH);
         int energyY = 48;
         int hubY = screenHeight - hubHeight - 8;

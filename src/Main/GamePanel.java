@@ -118,7 +118,8 @@ public class GamePanel extends JPanel {
     public void updateMonsters() {
 
         for (Monster monster : monsters) {
-            monster.update();
+            boolean crowdControlled = monster.prepareCombatEffects(1.0 / FPS);
+            if (!crowdControlled) monster.update();
         }
 
         // Đẩy các quái đang chồng lên nhau ra xa
@@ -136,6 +137,10 @@ public class GamePanel extends JPanel {
             //monster.drawHealthBarOverlay(g2);
             if (drawHitboxes) monster.drawDebugHitboxes(g2);
         }
+    }
+
+    public void drawMonsterHealthBars(Graphics2D g2) {
+        for (Monster monster : monsters) monster.drawHealthBarOverlay(g2);
     }
 
     // Dùng chung va chạm map cho tuần tra, truy đuổi và đẩy lùi quái.

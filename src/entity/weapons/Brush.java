@@ -132,7 +132,7 @@ public final class Brush extends Weapon {
                     double dx = candidate.x() - (ox + t * sx), dy = candidate.y() - (oy + t * sy);
                     double radius = candidate.radius() + n("projectile.hitRadius", 12) * 1.5;
                     if (dx * dx + dy * dy < radius * radius) {
-                        burnTarget(c, candidate, .2, damage);
+                        burnTarget(c, candidate, n("attack.slowSeconds", 2.0), damage);
                         active = false;
                         break;
                     }

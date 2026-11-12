@@ -58,6 +58,8 @@ public class Monster implements CombatTarget {
     // thanh máu đều đứng yên.
     private double gameClock = 0;
     private final StatusEffectManager combatStatuses = new StatusEffectManager();
+    private boolean combatEffectsPrepared;
+    private boolean preparedCombatLocked;
     private double knockbackVelocityX, knockbackVelocityY, knockbackRemaining;
     private double knockbackRemainderX, knockbackRemainderY;
 
@@ -214,9 +216,6 @@ public class Monster implements CombatTarget {
         if (isGamePaused()) {
             return;
         }
-
-        // Đồng hồ game chạy tiếp (kể cả khi quái đang chết để hiệu ứng chết chạy)
-        gameClock += FRAME_MS;
 
         if (hp <= 0 || state == MonsterState.DEAD) {
 
@@ -670,6 +669,10 @@ public class Monster implements CombatTarget {
     }
 
     protected boolean updateCombatEffects(double dt) {
+        if (combatEffectsPrepared) {
+            combatEffectsPrepared = false;
+            return preparedCombatLocked;
+        }
         combatStatuses.update(dt);
         boolean knockedBack = knockbackRemaining > 0;
         if (knockedBack) {
@@ -685,6 +688,16 @@ public class Monster implements CombatTarget {
         }
         return knockedBack || combatStatuses.has(StatusEffect.Type.STUNNED)
                 || combatStatuses.has(StatusEffect.Type.ROOTED);
+    }
+
+    /** Advances shared control effects before any monster-specific AI update. */
+    public final boolean prepareCombatEffects(double dt) {
+        gameClock += dt * 1000.0;
+        combatEffectsPrepared = false;
+        preparedCombatLocked = updateCombatEffects(dt);
+        // Subclasses may also call the shared helper; make that call reuse this result.
+        combatEffectsPrepared = true;
+        return preparedCombatLocked;
     }
 
     private int effectiveSpeed() {

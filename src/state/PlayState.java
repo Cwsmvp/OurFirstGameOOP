@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Comparator;
 import entity.combat.WielderControl;
 import map.GameMap;
 import map.MapHooks;
@@ -164,11 +165,15 @@ public class PlayState extends GameState {
 
     @Override
     public void update(double deltaSeconds) {
+        Player player = gsm.gp.getPlayer();
+        if (player != null && player.hp <= 0) {
+            gsm.changeState(new DeathState(gsm, this));
+            return;
+        }
         if (finished) return;
         if(hitStopRemaining>0){hitStopRemaining=Math.max(0,hitStopRemaining-deltaSeconds);return;}
         double simulationDelta=deltaSeconds;
         if(slowMotionRemaining>0){simulationDelta*=slowMotionFactor;slowMotionRemaining=Math.max(0,slowMotionRemaining-deltaSeconds);if(slowMotionRemaining==0)slowMotionFactor=1;}
-        Player player = gsm.gp.getPlayer();
         combatControl.player=player;
         combatControl.update(simulationDelta);
         messageSeconds = Math.max(0, messageSeconds - simulationDelta);
@@ -200,6 +205,9 @@ public class PlayState extends GameState {
         updateCamera();
         context.update(simulationDelta);
         effects.update(simulationDelta);
+        if (player.hp <= 0) {
+            gsm.changeState(new DeathState(gsm, this));
+        }
     }
 
     @Override
@@ -208,6 +216,7 @@ public class PlayState extends GameState {
         if (player != null) {
             Graphics2D world = (Graphics2D) g2.create();
             try {
+                // 1. MAP: terrain and map props.
                 if (shakeRemaining > 0) {
                     double fade = shakeRemaining / .55;
                     world.translate(Math.sin(shakePhase * 43) * shakeStrength * fade,
@@ -215,15 +224,34 @@ public class PlayState extends GameState {
                 }
                 gameMap.draw(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
                 world.translate(-cameraX, -cameraY);
-                gsm.gp.drawMonsters(world, drawHitboxes);
+
+                // 2. GROUND_FX: ground shadows, telegraphs and weapon ground effects.
                 weaponManager.drawUnder(world,wielderView,context);
-                var oldComposite=world.getComposite();
-                world.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,(float)combatControl.opacity()));
-                player.draw(world);
-                world.setComposite(oldComposite);
-                world.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,(float)combatControl.opacity()));
-                weaponManager.draw(world,wielderView,context);
-                world.setComposite(oldComposite);
+
+                // 3. ENTITY: interleave player and monsters by their feet Y.
+                List<Monster> orderedMonsters = new ArrayList<>(gsm.gp.getMonsters());
+                orderedMonsters.sort(Comparator.comparingInt(m -> m.y + GamePanel.TILE_SIZE));
+                var oldComposite = world.getComposite();
+                var playerComposite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
+                        (float) combatControl.opacity());
+                boolean playerDrawn = false;
+                for (Monster monster : orderedMonsters) {
+                    if (!playerDrawn && player.getY() + GamePanel.TILE_SIZE <= monster.y + GamePanel.TILE_SIZE) {
+                        world.setComposite(playerComposite);
+                        player.draw(world);
+                        weaponManager.draw(world, wielderView, context);
+                        world.setComposite(oldComposite);
+                        playerDrawn = true;
+                    }
+                    monster.draw(world);
+                    if (drawHitboxes) monster.drawDebugHitboxes(world);
+                }
+                if (!playerDrawn) {
+                    world.setComposite(playerComposite);
+                    player.draw(world);
+                    weaponManager.draw(world, wielderView, context);
+                    world.setComposite(oldComposite);
+                }
                 if(drawHitboxes){
                     world.setColor(new Color(255,80,70,170));
                     int cursorX = (int) context.worldX(aimX), cursorY = (int) context.worldY(aimY);
@@ -233,16 +261,26 @@ public class PlayState extends GameState {
                     world.drawRect((int)Math.round(player.getX()),(int)Math.round(player.getY()),
                             GamePanel.TILE_SIZE,GamePanel.TILE_SIZE);
                 }
-                effects.draw(world);
+                // 4. AIR_FX: projectiles, particles, slashes and afterimages.
+                effects.drawAirEffects(world);
                 weaponManager.drawTop(world,wielderView,context);
                 context.drawHitboxes(world);
+
+                // 5. OVERLAY: map canopy/roof layer (currently map darkness and fog).
                 world.translate(cameraX, cameraY);
                 gameMap.drawOverlay(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
+                world.translate(-cameraX, -cameraY);
+
+                // 6. WORLD_UI: monster health bars and floating damage numbers.
+                gsm.gp.drawMonsterHealthBars(world);
+                effects.drawWorldUi(world);
             } finally {
                 world.dispose();
             }
         }
 
+        // 7. SCREEN_FX: screen-space dim/flash hooks belong here when present.
+        // 8. HUD: screen-space, drawn after all camera-space layers.
         if (player != null) hud.draw(g2, weaponManager.current(), player);
         gameMap.drawMinimap(g2, GamePanel.GAME_WIDTH - 190, 44, 180, 128);
         g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
