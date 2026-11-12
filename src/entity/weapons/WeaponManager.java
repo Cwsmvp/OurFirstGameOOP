@@ -27,6 +27,9 @@ public final class WeaponManager {
     }
 
     public boolean select(int slot) {
+        if (current != null && !current.canSwitchWeapon()) {
+            return false;
+        }
         Weapon selected = catalog.get(slot);
         if (selected == null) {
             return false;

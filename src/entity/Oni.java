@@ -226,7 +226,7 @@ public class Oni extends Monster {
     private MonsterState lastState = MonsterState.IDLE;
 
     private long stateStartTime =
-            System.currentTimeMillis();
+            now();
 
     // Sprite gốc quay sang trái
     private boolean facingLeft = true;
@@ -390,7 +390,7 @@ public class Oni extends Monster {
             lastState = state;
 
             stateStartTime =
-                    System.currentTimeMillis();
+                    now();
         }
     }
 
@@ -618,7 +618,7 @@ public class Oni extends Monster {
         }
 
         long now =
-                System.currentTimeMillis();
+                now();
 
         if (state == MonsterState.DEAD) {
 

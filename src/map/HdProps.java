@@ -575,7 +575,7 @@ final class HdProps {
                 break;
             case "vknight": M.dSH(vknight(), x, y + 14, 1, fl); break;
             case "rootrock": M.dSH(rootrock(), x, y + 18, 1, fl); break;
-            case "anem": M.dSH(anem((int) (Math.floor(time * 2.5 + p.wob) % 4), p.v & 1), x, y + 8, 1, false); break;
+            case "anem": M.swayImg(anem(0, p.v & 1), x, y + 8, 1, 2.4 + (p.shk > 0 ? p.shk * 5 : 0), p.wob * 2.3, p.shk > 0 ? 16 : 2.3, .1, false, time); break;
             case "starrock": M.dSH(starrock(), x, y + 8, 1, fl); break;
             case "broomc": M.dSH(broomc(), x, y + 12, 1, p.cc == 1); break;
             case "orb": {

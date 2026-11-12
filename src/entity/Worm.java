@@ -109,7 +109,7 @@ public class Worm extends Monster {
     private static final long EXPLOSION_FRAME_MS = 70;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     private boolean facingLeft = false;
 
@@ -368,7 +368,7 @@ public class Worm extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
             lastFiredCycle = -1;
         }
     }
@@ -377,7 +377,7 @@ public class Worm extends Monster {
 
         int side = facingLeft ? SIDE_LEFT : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
         long elapsed = now - stateStartTime;
 
         switch (state) {
@@ -592,7 +592,7 @@ public class Worm extends Monster {
     @Override
     public void update() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Quái chết: cầu lửa đang bay biến mất, vụ nổ đang chạy thì chạy nốt
         if (state == MonsterState.DEAD || hp <= 0) {
@@ -641,7 +641,7 @@ public class Worm extends Monster {
 
     private void drawProjectiles(Graphics2D g2) {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Cầu lửa: xoay theo hướng bay
         for (Fireball f : fireballs) {
@@ -677,7 +677,7 @@ public class Worm extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;

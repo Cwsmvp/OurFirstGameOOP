@@ -174,7 +174,7 @@ public class Tengu extends Monster {
     private static final long BLINK_TIME_MS = 600;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // Tengu đang quay sang trái hay phải (sprite gốc quay sang TRÁI)
     private boolean facingLeft = true;
@@ -187,7 +187,7 @@ public class Tengu extends Monster {
     private static final double DRAW_SCALE = 1.5;
 
     // Vẽ mượt hơn khi phóng không nguyên. Đặt false nếu muốn nét răng cưa kiểu pixel.
-    private static final boolean SMOOTH_SCALING = true;
+    private static final boolean SMOOTH_SCALING = false;
 
     private static final int GROUND_OFFSET = 0;
 
@@ -308,7 +308,7 @@ public class Tengu extends Monster {
     private boolean moving = false;
 
     private long lastActionEnd = 0;
-    private long lastFlyTime = System.currentTimeMillis();
+    private long lastFlyTime = now();
     private long lastHurtTime = 0;
 
     private int attackCount = 0;
@@ -532,7 +532,7 @@ public class Tengu extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -976,7 +976,7 @@ public class Tengu extends Monster {
 
         hp -= damage;
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (hp <= 0) {
 
@@ -1011,7 +1011,7 @@ public class Tengu extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         int oldX = x;
         int oldY = y;
@@ -1331,7 +1331,7 @@ public class Tengu extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (state == MonsterState.DEAD) {
 

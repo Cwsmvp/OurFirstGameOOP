@@ -23,4 +23,5 @@ public abstract class Weapon {
     public void debugFillEnergy() { }
     public void onDamageDealt(double amount) { }
     public void setBasicAttackHeld(boolean held) { }
+    public boolean canSwitchWeapon() { return true; }
 }

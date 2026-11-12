@@ -89,7 +89,7 @@ public class Shardsoul extends Monster {
     private static final long BLINK_TIME_MS = 600;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // Quái đang quay sang trái hay phải (sprite gốc quay sang phải)
     private boolean facingLeft = false;
@@ -306,7 +306,7 @@ public class Shardsoul extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -314,7 +314,7 @@ public class Shardsoul extends Monster {
 
         int side = facingLeft ? SIDE_LEFT : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
         long elapsed = now - stateStartTime;
 
         switch (state) {
@@ -412,7 +412,7 @@ public class Shardsoul extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;

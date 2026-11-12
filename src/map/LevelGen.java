@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Builds one level: a lobby, 4-5 fighting rooms and a boss room on a 5x4 grid,
+ * Builds one level: a lobby, five fighting rooms and a boss room on a 5x4 grid,
  * joined by 3-tile corridors with a door at each end; then mid-room cover, water/lava pits and props.
  * Every room stays fully reachable from its doors, and the room centre stays free.
  */
@@ -23,6 +23,7 @@ final class LevelGen {
     private static final List<String> BIG = Arrays.asList("blocks", "lcorner", "brackets2", "bars", "vbars", "pillars", "diag2");
 
     private final int li;
+    private final long seed;
     private final Util.Rng rng;
     private List<Room> rooms;
     private List<int[]> edges;
@@ -39,6 +40,7 @@ final class LevelGen {
 
     private LevelGen(int li, long seed) {
         this.li = li;
+        this.seed = seed;
         this.rng = new Util.Rng(seed);
     }
 
@@ -90,7 +92,7 @@ final class LevelGen {
             rooms = new ArrayList<>();
             edges = new ArrayList<>();
             add(cells, (int) (g() * GW), (int) (g() * GH), "lobby", null);
-            int n = 4 + (g() < .5 ? 1 : 0);
+            int n = 5;
             List<String> types = new ArrayList<>(Arrays.asList("small", "medium", "large"));
             while (types.size() < n) {
                 types.add(gp("small", "medium", "medium", "large"));
@@ -928,8 +930,9 @@ final class LevelGen {
     // ------------------------------------------------------------------ props
 
     /**
-     * Level 4: each group of mid-room wall tiles becomes a bookshelf + cauldron mass, an amethyst monolith or a row of
-     * witch desks with cauldrons at the ends. A few short straight runs stay as 2-tile tall bookshelves.
+     * Level 4: each group of mid-room wall tiles becomes a bookshelf, an amethyst monolith, a group of cauldrons or a row
+     * of witch desks with cauldrons at the ends. A few short straight runs become 2-tile deep bookshelves.
+     * Bookshelves and cauldrons are always separate objects: a cauldron never stands against a bookshelf.
      */
     private void level4Walls(Room r) {
         Set<Integer> seen = new HashSet<>();
@@ -984,7 +987,7 @@ final class LevelGen {
             if (!keep.contains(c) && c.size() >= 3) {
                 el.add(c);
                 double v = g();
-                kd.put(c, v < .38 ? 'm' : v < .74 ? 'c' : 't');
+                kd.put(c, v < .4 ? 'm' : v < .64 ? 'c' : v < .8 ? 'k' : 't');
             }
         }
         if (el.size() >= 2) {
@@ -1002,9 +1005,13 @@ final class LevelGen {
                 continue;
             }
             Character kind = kd.get(c);
-            if (kind != null && kind == 'm') { // stone hearth wall: shelves and a cauldron, blocks everything
-                L.mason.addAll(c);
+            if (kind != null && kind == 'm') { // a bookshelf that follows the shape of the group
+                L.shelf.addAll(c);
                 L.sol.addAll(c);
+                continue;
+            }
+            if (kind != null && kind == 'k') { // cauldrons standing on the floor: they stop bullets and feet
+                cauldronGroup(r, c);
                 continue;
             }
             if (kind != null && kind == 'c') { // amethyst monolith, blocks everything
@@ -1102,6 +1109,12 @@ final class LevelGen {
                 }
                 if (roomConnected(r)) {
                     ok2 = true;
+                    for (int x : xs) {
+                        L.shelf.add(I(x, yy));
+                        L.sol.add(I(x, yy));
+                    }
+                    L.shelf.addAll(c);
+                    L.sol.addAll(c);
                     break;
                 }
                 for (int x : xs) {
@@ -1120,6 +1133,67 @@ final class LevelGen {
                 }
             }
         }
+    }
+
+    /** A group of tiles turns into cauldrons: one giant cauldron per 2 x 2 block, a normal one on every tile left over. */
+    private void cauldronGroup(Room r, List<Integer> c) {
+        Set<Integer> cs = new HashSet<>(c);
+        for (int k : c) {
+            tiles[k] = FLOOR;
+            owner[k] = r.id;
+        }
+        List<Integer> sorted = new ArrayList<>(c);
+        Collections.sort(sorted);
+        Set<Integer> done = new HashSet<>();
+        for (int k : sorted) {
+            if (done.contains(k) || !cs.contains(k + 1) || !cs.contains(k + W) || !cs.contains(k + W + 1)
+                    || done.contains(k + 1) || done.contains(k + W) || done.contains(k + W + 1)) {
+                continue;
+            }
+            done.add(k);
+            done.add(k + 1);
+            done.add(k + W);
+            done.add(k + W + 1);
+            addProp("gcaul", (k % W + 1) * T, (k / W + 1) * T + 6);
+        }
+        for (int k : sorted) {
+            if (!done.contains(k)) {
+                addProp("cauldron", (k % W) * T + 16, (k / W) * T + 20);
+            }
+        }
+    }
+
+    /**
+     * Level 4, last pass: no cauldron may stand so close to a bookshelf that the two pictures overlap
+     * (the tile next to a shelf, or right under the wall shelves of a library). Such a cauldron is taken away.
+     */
+    private void cauldronsOffShelves() {
+        List<Prop> wallShelves = new ArrayList<>();
+        for (Prop p : L.props) {
+            if (p.kind.equals("shelf")) {
+                wallShelves.add(p);
+            }
+        }
+        L.props.removeIf(p -> {
+            if (!p.kind.equals("cauldron") && !p.kind.equals("gcaul")) {
+                return false;
+            }
+            for (Prop q : wallShelves) {
+                if (Math.abs(p.x - q.x) < p.r + 30 && p.y - q.y < p.r * 2 + 22 && p.y > q.y - 20) {
+                    return true;
+                }
+            }
+            int x0 = (int) Math.floor((p.x - p.r - 6) / T), x1 = (int) Math.floor((p.x + p.r + 6) / T);
+            int y0 = (int) Math.floor((p.y - p.r * 1.7 - 4) / T), y1 = (int) Math.floor((p.y + p.r * .7 + 26) / T);
+            for (int y = y0; y <= y1; y++) {
+                for (int x = x0; x <= x1; x++) {
+                    if (x >= 0 && y >= 0 && x < W && y < H && L.shelf.contains(I(x, y))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
     }
 
     private Prop deskPut(String kind, int x, int y) {
@@ -1181,6 +1255,23 @@ final class LevelGen {
             }
         }
         longDesk(seg, fix, hz);
+    }
+
+    /** put a TNT barrel on this tile if it may stand there; what is inside it is drawn at random too */
+    private boolean barrelAt(Room r, int tx, int ty) {
+        if (tx < r.x0 + 2 || ty < r.y0 + 2 || tx > r.x0 + r.w - 3 || ty > r.y0 + r.h - 3 || !plus5(tx, ty) || nearDoor(tx, ty, 3)) {
+            return false;
+        }
+        double x = tx * T + 16, y = ty * T + 16;
+        if (Math.hypot(x - r.ccx, y - r.ccy) < 2.2 * T || !free2(x, y, 12)) {
+            return false;
+        }
+        Prop p = addProp("xbarrel", x, y);
+        if (li == 1) { // level 2: man-eating flower, creepers, or the plain green shock wave
+            double v = g();
+            p.pv = v < .36 ? 0 : v < .66 ? 1 : 2;
+        }
+        return true;
     }
 
     private boolean nearDoor(int tx, int ty, int d) {
@@ -1345,7 +1436,7 @@ final class LevelGen {
             }
             if (!is(r, "lobby") && !is(r, "boss")) {
                 String purpose = gp(li == 3 ? new String[]{"library", "none", "none", "armory"} : new String[]{"none", "none", "library", "armory"});
-                if (purpose.equals("library")) {
+                if (purpose.equals("library") && li == 3) { // bookshelves belong to the witch level only
                     for (int x = r.x0 + 2, ns = 0; x < r.x0 + r.w - 3 && ns < 2; x += 3) {
                         if (tiles[I(x, r.y0)] != FLOOR || tiles[I(x + 1, r.y0)] != FLOOR || tiles[I(x, r.y0 + 1)] != FLOOR || tiles[I(x + 1, r.y0 + 1)] != FLOOR
                                 || tiles[I(x, r.y0 - 1)] != WALL || nearDoor(x, r.y0, 2) || nearDoor(x + 1, r.y0, 2) || g() < .25) {
@@ -1353,7 +1444,10 @@ final class LevelGen {
                         }
                         double px = (x + 1) * T, py = r.y0 * T + 15;
                         if (free2(px, py, 13)) {
-                            addProp("shelf", px, py);
+                            Prop sp = addProp("shelf", px, py);
+                            double kv = g(); // like the big bookshelves: half iron-bound, a quarter break, a quarter throw books out
+                            sp.pv = kv < .5 ? 0 : kv < .75 ? 1 : 2;
+                            sp.hp = sp.pv == 1 ? 6 : Prop.INF;
                             ns++;
                         }
                     }
@@ -1402,26 +1496,24 @@ final class LevelGen {
             // TNT barrels
             if (!is(r, "lobby")) {
                 int nb = 4 * (li == 0 ? (is(r, "small") ? 2 : is(r, "medium") ? 3 : is(r, "large") ? 4 : 3) : (is(r, "small") ? 1 : 2));
+                // anywhere at random, with no rule about how far apart; now and then a few stand in a clump, so one shot
+                // may set off a chain of three or four
                 for (int k = 0, t = 0; k < nb && t < 700; t++) {
                     int tx = r.x0 + 2 + (int) (g() * (r.w - 4)), ty = r.y0 + 2 + (int) (g() * (r.h - 4));
-                    if (!plus5(tx, ty) || nearDoor(tx, ty, 3)) {
+                    if (!barrelAt(r, tx, ty)) {
                         continue;
                     }
-                    double x = tx * T + 16, y = ty * T + 16;
-                    if (Math.hypot(x - r.ccx, y - r.ccy) < 3.4 * T || !free2(x, y, 12)) {
-                        continue;
-                    }
-                    boolean near = false;
-                    for (Prop p : L.props) {
-                        if (p.kind.equals("xbarrel") && Math.hypot(p.x - x, p.y - y) < (t < 200 ? 3.4 : 2.4) * T) {
-                            near = true;
+                    k++;
+                    if (k < nb && g() < .3) {
+                        int more = 1 + (int) (g() * 3);
+                        for (int j = 0, u = 0; j < more && k < nb && u < 30; u++) {
+                            int ax = tx + (int) Math.round((g() - .5) * 3.4), ay = ty + (int) Math.round((g() - .5) * 3.4);
+                            if ((ax != tx || ay != ty) && barrelAt(r, ax, ay)) {
+                                j++;
+                                k++;
+                            }
                         }
                     }
-                    if (t < 450 && near) {
-                        continue;
-                    }
-                    addProp("xbarrel", x, y);
-                    k++;
                 }
             }
             // torches on the top wall near both ends (+2 more in wide rooms)
@@ -1589,6 +1681,10 @@ final class LevelGen {
         if (li == 0) {
             draculas();
         }
+        if (li == 3) {
+            cauldronsOffShelves();
+        }
+        easterEggs();
         keepRoomsOpen();
         if (li == 3) { // witch desks: about 30% of each long table holds heavy things that stop bullets
             Set<Prop.Group> gs = new HashSet<>();
@@ -1674,6 +1770,20 @@ final class LevelGen {
                         }
                     } else {
                         L.lights.add(new Level.Light(px, py, Util.c(g() < .5 ? "#6fd8ff" : "#ff8ad8"), 92, "jelly", g() * 9));
+                    }
+                } else { // level 4: witch-fire lanterns on crooked posts; level 5: small iron braziers (they light the tunnel)
+                    int per = li == 3 ? 4 : 5;
+                    if (run % per != (side == 1 ? per - 1 : 1) || nearDoor(x, y, 1)) {
+                        continue;
+                    }
+                    double o = side == 1 ? 9 : -9, px = x * T + 16 + (c.horiz ? 0 : o), py = y * T + 16 + (c.horiz ? o : 0);
+                    double f = (Util.hash(x, y) % 900) / 100.0;
+                    if (li == 3) {
+                        Level.Light lt = new Level.Light(px, py, Util.c("#C060FF"), 96, "wisp", f);
+                        lt.n = side;
+                        L.lights.add(lt);
+                    } else {
+                        L.lights.add(new Level.Light(px, py, Util.c("#FF6A2A"), 104, "braz", f));
                     }
                 }
             }
@@ -2536,6 +2646,228 @@ final class LevelGen {
             return new double[]{x, y};
         }
         return null;
+    }
+
+    // ------------------------------------------------------------ hidden scenes (drawn by Eggs)
+
+    private static final Set<String> EGG_KEEP = new HashSet<>(Arrays.asList("feature", "fountain", "dstatue", "wreck"));
+
+    /**
+     * One hidden scene per level, in a corner of an ordinary room with its back to the top wall: the Count and his coffin,
+     * the sword in the stone, Poseidon on his throne, the witch at her cauldron, the smith at his furnace.
+     * Level 1 also gets the Count's portrait on the wall of another room.
+     * The scene has its own random stream, so the rest of the level is the same with or without it.
+     */
+    private void easterEggs() {
+        Clusters.R er = Clusters.mkRng(Clusters.H2((int) seed * 31 + li, 90210 + (int) (seed >>> 32)));
+        List<int[]> best = new ArrayList<>(); // {room, x, y, 0 = left corner / 1 = right corner}
+        int bestN = 1000;
+        for (int pass = 0; pass < 3 && best.isEmpty(); pass++) { // later tries, only if nothing fits: a tighter corner will do
+            for (int ri = 0; ri < rooms.size(); ri++) {
+                Room r = rooms.get(ri);
+                if (is(r, "lobby") || is(r, "boss") || is(r, "secret")) {
+                    continue;
+                }
+                for (int y = r.y0; y < r.y0 + r.h; y++) {
+                    for (int x = r.x0; x < r.x0 + r.w; x++) {
+                        for (int sd = 0; sd < 2; sd++) {
+                            int n = eggCorner(r, x, y, sd == 0, pass);
+                            if (n < 0 || n > bestN) {
+                                continue;
+                            }
+                            if (n < bestN) {
+                                best.clear();
+                                bestN = n;
+                            }
+                            best.add(new int[]{ri, x, y, sd});
+                        }
+                    }
+                }
+            }
+        }
+        int sceneRoom = -1;
+        double sceneX = 0, sceneY = 0;
+        if (!best.isEmpty()) {
+            int[] c = best.get((int) (er.n() * best.size()));
+            boolean left = c[3] == 0;
+            int dir = left ? 1 : -1, wy = c[2] - 1;
+            int[] ext = Eggs.reach(li);
+            double wallX = left ? c[1] * T : (c[1] + 1) * T;
+            double px = Math.round((wallX + dir * (4 + ext[0])) / 2) * 2, py = c[2] * T + 26;
+            double xa = Math.min(wallX, px + dir * (ext[1] + 6)), xb = Math.max(wallX, px + dir * (ext[1] + 6)), ya = c[2] * T, yb = c[2] * T + 54;
+            // the corner is cleared for it (a thing that is part of a group goes with its whole group)
+            Set<Prop.Group> gone = new HashSet<>();
+            for (Prop p : L.props) {
+                if (p.grp != null && p.x + p.r > xa && p.x - p.r < xb && p.y + p.r > ya && p.y - p.r < yb) {
+                    gone.add(p.grp);
+                }
+            }
+            L.props.removeIf(p -> p.grp != null ? gone.contains(p.grp) : p.x + p.r > xa && p.x - p.r < xb && p.y + p.r > ya && p.y - p.r < yb);
+            // a wall torch behind it moves along the wall to the first free place beside the scene
+            for (Level.Light lt : new ArrayList<>(L.lights)) {
+                if (!"torch".equals(lt.kind) || Math.abs(lt.y - (c[2] * T - 14)) > 1 || lt.x < xa - 12 || lt.x > xb + 12) {
+                    continue;
+                }
+                L.lights.remove(lt);
+                L.tset.remove(I((int) Math.floor(lt.x / T), wy));
+                int from = (int) Math.floor((left ? xb : xa) / T) + dir;
+                for (int i = 0; i < 4; i++) {
+                    int x = from + dir * i;
+                    if (tiles[I(x, wy)] == WALL && owner[I(x, wy)] != INNER && tiles[I(x, c[2])] == FLOOR && doorOf[I(x, wy)] < 0 && doorOf[I(x - 1, wy)] < 0 && doorOf[I(x + 1, wy)] < 0
+                            && !L.tset.contains(I(x, wy)) && !L.tset.contains(I(x - 1, wy)) && !L.tset.contains(I(x + 1, wy)) && !L.bset.contains(I(x, wy))) {
+                        L.lights.add(new Level.Light(x * T + 16, lt.y, lt.c, lt.r, "torch", lt.f));
+                        L.tset.add(I(x, wy));
+                        break;
+                    }
+                }
+            }
+            Prop p = new Prop("egg", px, py);
+            p.v = li;
+            p.fl = !left;
+            p.r = Eggs.radius(li);
+            p.wob = er.n() * 6;
+            p.track = li == 0 ? 1 : 0;
+            p.sing = 1;
+            L.props.add(p);
+            for (double[] b : Eggs.blockers(li)) {
+                Prop q = new Prop("eggB", px + dir * b[0], py + b[1]);
+                q.r = b[2];
+                L.props.add(q);
+            }
+            L.lights.add(new Level.Light(px, py - 6, Eggs.light(li), 120, "glow", er.n() * 9));
+            for (int x = (int) Math.floor(xa / T); x <= (int) Math.floor((xb - 1) / T); x++) { // nothing else hangs on the wall behind it
+                L.bset.add(I(x, wy));
+            }
+            sceneRoom = c[0];
+            sceneX = px;
+            sceneY = py;
+        }
+        if (li != 0) {
+            return;
+        }
+        // level 1: the Count's portrait on the top wall of another room
+        List<int[]> spots = new ArrayList<>();
+        for (int pass = 0; pass < 3 && spots.isEmpty(); pass++) { // ordinary rooms first; a narrower stretch of wall, then the boss room, only if need be
+            for (int ri = 0; ri < rooms.size(); ri++) {
+                Room r = rooms.get(ri);
+                if (is(r, "lobby") || is(r, "secret") || (pass < 2 && (ri == sceneRoom || is(r, "boss")))) {
+                    continue;
+                }
+                for (int y = r.y0; y < r.y0 + r.h; y++) {
+                    for (int x = r.x0 + 1; x < r.x0 + r.w - 1; x++) {
+                        if (portraitSpot(r, x, y, pass == 0 ? 2 : 1) && (ri != sceneRoom || Math.hypot(x * T + 16 - sceneX, y * T - sceneY) > 6 * T)) {
+                            spots.add(new int[]{x, y});
+                        }
+                    }
+                }
+            }
+        }
+        if (spots.isEmpty()) {
+            return;
+        }
+        int[] c = spots.get((int) (er.n() * spots.size()));
+        Prop q = new Prop("eggPic", c[0] * T + 16, c[1] * T + 4);
+        q.wob = er.n() * 6;
+        L.props.add(q);
+        for (int d = -1; d <= 1; d++) {
+            L.bset.add(I(c[0] + d, c[1] - 1));
+        }
+        L.lights.add(new Level.Light(c[0] * T + 16, c[1] * T - 20, Util.c("#c8405a"), 70, "glow", er.n() * 9));
+    }
+
+    /**
+     * Can a hidden scene stand in the corner whose floor tile is (x, y), with the side wall on its left (or right)?
+     * It needs 4 x 2 tiles of plain floor with the top wall behind them and no door, tower, lamp or mid-room wall near.
+     * Returns -1 for no, otherwise how much cover would have to be taken away (0 = none: the best).
+     */
+    private int eggCorner(Room r, int x, int y, boolean left, int tight) {
+        boolean roomy = tight == 0;
+        int dir = left ? 1 : -1;
+        if (x - dir < 1 || x + dir * 5 < 1 || x - dir >= W - 1 || x + dir * 5 >= W - 1 || y < 3 || y + 3 >= H) {
+            return -1;
+        }
+        for (int j = 0; j < (tight < 2 ? 2 : 1); j++) { // the side wall
+            int k = I(x - dir, y + j);
+            if (tiles[k] != WALL || owner[k] == INNER || doorOf[k] >= 0) {
+                return -1;
+            }
+        }
+        for (int i = 0; i < (roomy ? 5 : 4); i++) {
+            int xi = x + dir * i;
+            if (i < 4) { // the top wall behind it: a real wall face
+                int k = I(xi, y - 1);
+                if (tiles[k] != WALL || owner[k] == INNER || doorOf[k] >= 0 || tiles[I(xi, y - 2)] == FLOOR) {
+                    return -1;
+                }
+            }
+            for (int j = 0; j < (roomy ? 3 : 2); j++) { // its own 4 x 2 tiles, and one more row and column of floor in front to walk past
+                int k = I(xi, y + j);
+                if (tiles[k] != FLOOR || owner[k] != r.id || doorOf[k] >= 0) {
+                    return -1;
+                }
+                if (i < 4 && j < 2 && (L.sol.contains(k) || L.reefT.contains(k) || innerNear(xi, y + j) || nearDoor(xi, y + j, roomy ? 3 : 2))) {
+                    return -1;
+                }
+            }
+        }
+        double xa = Math.min(x, x + dir * 3) * T, xb = xa + 4 * T, ya = y * T, yb = ya + 2 * T;
+        for (Level.Tower t : L.towers) {
+            int m = tight < 2 ? 40 : 22;
+            if (t.x > xa - m && t.x < xb + m && t.y > ya - m && t.y < yb + m) {
+                return -1;
+            }
+        }
+        for (Level.Light lt : L.lights) {
+            if (!"torch".equals(lt.kind) && lt.x > xa - 12 && lt.x < xb + 12 && lt.y > ya - 12 && lt.y < yb + 12) {
+                return -1;
+            }
+        }
+        if (Math.hypot((xa + xb) / 2 - L.spawnX, (ya + yb) / 2 - L.spawnY) < 5 * T) {
+            return -1;
+        }
+        int n = 0;
+        for (Prop p : L.props) {
+            if (p.kind.equals("xbarrel") && p.x + p.r > xa - 16 && p.x - p.r < xb + 16 && p.y - p.r < yb + 30 && p.y + p.r > ya) { // no powder keg at its feet
+                return -1;
+            }
+            if (p.x + p.r <= xa || p.x - p.r >= xb || p.y + p.r <= ya || p.y - p.r >= yb) {
+                continue;
+            }
+            if (EGG_KEEP.contains(p.kind) || Curios.is(p.kind)) {
+                return -1;
+            }
+            n += !p.block ? 0 : p.grp != null ? 6 : 2;
+        }
+        return n;
+    }
+
+    /** A place for the portrait: the floor tile (x, y) under a clear stretch of top wall, nothing tall standing in front. */
+    private boolean portraitSpot(Room r, int x, int y, int half) {
+        if (y < 3 || x - half < 1 || x + half >= W - 1) {
+            return false;
+        }
+        for (int d = -half; d <= half; d++) {
+            int k = I(x + d, y), kw = I(x + d, y - 1);
+            if (tiles[k] != FLOOR || owner[k] != r.id || doorOf[k] >= 0 || tiles[kw] != WALL || owner[kw] == INNER || doorOf[kw] >= 0 || tiles[I(x + d, y - 2)] == FLOOR
+                    || L.tset.contains(kw) || L.bset.contains(kw)) {
+                return false;
+            }
+        }
+        if (nearDoor(x, y, 2) || innerNear(x, y)) {
+            return false;
+        }
+        double px = x * T + 16;
+        for (Prop p : L.props) {
+            if (Math.abs(p.x - px) < 30 + p.r && p.y > y * T - 4 && p.y < y * T + 70 && (p.block || Eggs.is(p.kind))) {
+                return false;
+            }
+        }
+        for (Level.Light lt : L.lights) {
+            if (!"torch".equals(lt.kind) && Math.abs(lt.x - px) < 40 && lt.y > y * T - 4 && lt.y < y * T + 60) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Last safety net: if blocking props still cut a room in two, remove the nearest big ones until it is whole. */

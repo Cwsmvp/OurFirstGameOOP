@@ -36,6 +36,9 @@ public final class GuanDao extends Weapon {
     private int thrustCount;
     private double nextThrust;
     private boolean finalSweep;
+    private boolean ultimateMovementLocked;
+    private boolean finalSweepCameraZoom;
+    private double finalSweepZoomRemaining;
 
     private Properties loadData() { return WeaponResources.loadProperties(GuanDao.class, "/data/weapons/guandao.properties", "Guan Dao"); }
 
@@ -53,6 +56,7 @@ public final class GuanDao extends Weapon {
     @Override public void debugFillEnergy() { energy = maxEnergy(); }
 
     @Override public boolean cast(int slot, Wielder wielder) {
+        if (ultimate.phase() == Skill.Phase.ACTIVE && slot != 2) return false;
         if (slot < 0 || slot >= skills.size()) return false;
         Skill skill = skills.get(slot);
         if (!skill.ready() || energy < skill.energyCost()) return false;
@@ -62,6 +66,14 @@ public final class GuanDao extends Weapon {
 
     @Override public void update(double dt, Wielder wielder, CombatContext context) {
         for (Skill skill : skills) skill.update(dt, wielder, context);
+        if (finalSweepCameraZoom && (finalSweepZoomRemaining -= dt) <= 0) {
+            context.control().setCameraZoom(1, .25);
+            finalSweepCameraZoom = false;
+        }
+        if (ultimateMovementLocked && ultimate.phase() != Skill.Phase.ACTIVE) {
+            context.control().unlockMovement();
+            ultimateMovementLocked = false;
+        }
         energy = Math.min(maxEnergy(), energy + maxEnergy() * number("ultimate.passiveRegenPercentPerSecond", .75) * .01 * dt);
         if (attack.phase() == Skill.Phase.ACTIVE) attackElapsed = Math.min(number("attack.duration", .58), attackElapsed + dt);
         if (ultimate.phase() == Skill.Phase.ACTIVE) ultimateElapsed = Math.min(number("ultimate.duration", 1.4), ultimateElapsed + dt);
@@ -86,8 +98,8 @@ public final class GuanDao extends Weapon {
         else if (ultActive && ultimateElapsed < number("ultimate.thrustDuration", 1)) {
             double cycle = ultimateElapsed * number("ultimate.thrusts", 16);
             jabOffset = Math.sin(cycle * Math.PI * 2) * number("ultimate.jabDistance", 13);
-        } else if (ultActive) {
-            double sweep = Math.min(1, (ultimateElapsed - number("ultimate.thrustDuration", 1)) / number("ultimate.sweepDuration", .32));
+        } else if (ultActive && ultimateElapsed >= number("ultimate.thrustDuration", 1) + number("ultimate.sweepChargeDuration", 2)) {
+            double sweep = Math.min(1, (ultimateElapsed - number("ultimate.thrustDuration", 1) - number("ultimate.sweepChargeDuration", 2)) / number("ultimate.sweepDuration", .32));
             rotation += -Math.PI / 2 + Math.PI * sweep;
         }
 
@@ -118,7 +130,7 @@ public final class GuanDao extends Weapon {
             if (qActive) new SectorHitbox(cx, cy, number("skill.radius", 108), qAngle, Math.PI * 2).draw(g);
             if (ultActive && ultimateElapsed < number("ultimate.thrustDuration", 1)) new OrientedBoxHitbox(ultimateZoneX, ultimateZoneY, ultimateAngle,
                     number("ultimate.zoneLength",280),number("ultimate.zoneWidth",420)).draw(g);
-            else if (ultActive) new SectorHitbox(cx, cy, number("ultimate.sweepRange", 190), ultimateAngle, Math.PI).draw(g);
+            else if (ultActive && ultimateElapsed >= number("ultimate.thrustDuration", 1) + number("ultimate.sweepChargeDuration", 2)) new SectorHitbox(cx, cy, number("ultimate.sweepRange", 190) * 1.5, ultimateAngle, Math.PI).draw(g);
         }
     }
 
@@ -142,19 +154,26 @@ public final class GuanDao extends Weapon {
     }
 
     private void thrust(Wielder w, CombatContext c) {
-        double along=(random.nextDouble()-.5)*number("ultimate.zoneLength",280);
-        double across=(random.nextDouble()-.5)*number("ultimate.zoneWidth",420);
-        double fx=ultimateZoneX+Math.cos(ultimateAngle)*along-Math.sin(ultimateAngle)*across;
-        double fy=ultimateZoneY+Math.sin(ultimateAngle)*along+Math.cos(ultimateAngle)*across;
-        OrientedBoxHitbox hitbox=new OrientedBoxHitbox(ultimateZoneX,ultimateZoneY,ultimateAngle,
-                number("ultimate.zoneLength",280),number("ultimate.zoneWidth",420));
+        double length = number("ultimate.zoneLength", 217.5);
+        double width = number("ultimate.zoneWidth", 390);
+        double cx = w.x() + 14 + Math.cos(ultimateAngle) * (length * 0.5 + 8);
+        double cy = w.y() + 14 + Math.sin(ultimateAngle) * (length * 0.5 + 8);
+        ultimateZoneX = cx;
+        ultimateZoneY = cy;
+        double along = (random.nextDouble() - 0.5) * length;
+        double across = (random.nextDouble() - 0.5) * width;
+        double fx = cx + Math.cos(ultimateAngle) * along - Math.sin(ultimateAngle) * across;
+        double fy = cy + Math.sin(ultimateAngle) * along + Math.cos(ultimateAngle) * across;
+        OrientedBoxHitbox hitbox = new OrientedBoxHitbox(cx, cy, ultimateAngle, length, width);
         c.hit(hitbox, new DamageInfo(number("ultimate.thrustDamage", 5), name() + " · liên chọc", DamageInfo.DamageType.PHYSICAL));
-        visuals.add(new VisualEffect(fx, fy, ultimateAngle, 0, (int)number("ultimate.thrustFxWidth", 145), (int)number("ultimate.thrustFxHeight", 48), .11));
+        visuals.add(new VisualEffect(fx, fy, ultimateAngle, 0,
+                (int) number("ultimate.thrustFxWidth", 290),
+                (int) number("ultimate.thrustFxHeight", 96), .11));
         c.burstPalette(fx, fy, 4, new Color(62, 230, 112), new Color(209, 255, 135));
     }
 
     private final class HeavySweep extends Skill {
-        HeavySweep() { super("Thanh long quét", number("attack.windup", .12), number("attack.duration", .58), number("attack.recovery", .20), number("attack.cooldown", .72), 0); }
+        HeavySweep() { super("Thanh long quét", number("attack.windup", .12), number("attack.duration", .58), number("attack.recovery", .20), number("attack.cooldown", .72) * 2, 0); }
         @Override protected void onActiveStart(Wielder w, CombatContext c) {
             attackElapsed = 0; attackAngle = aimAngle(w);
             energy = Math.min(maxEnergy(), energy + maxEnergy() * number("attack.energyGainPercent", .06));
@@ -173,18 +192,33 @@ public final class GuanDao extends Weapon {
 
     private final class SixteenThrusts extends Skill {
         SixteenThrusts() { super("Thanh long phá quân", .18, number("ultimate.duration", 1.38), .24, number("ultimate.cooldown", 10), maxEnergy()); }
-        @Override protected void onActiveStart(Wielder w, CombatContext c) { ultimateElapsed=0;thrustCount=0;nextThrust=0;finalSweep=false;ultimateAngle=aimAngle(w);ultimateZoneX=w.aimX();ultimateZoneY=w.aimY(); }
+        @Override protected void onActiveStart(Wielder w, CombatContext c) {
+            ultimateElapsed = 0;
+            c.control().lockMovement(number("ultimate.immobilizeDuration", 4.0));
+            ultimateMovementLocked = true;
+            thrustCount = 0;
+            nextThrust = 0;
+            finalSweep = false;
+            ultimateAngle = aimAngle(w);
+            double halfLength = number("ultimate.zoneLength", 217.5) * 0.5 + 8;
+            ultimateZoneX = w.x() + 14 + Math.cos(ultimateAngle) * halfLength;
+            ultimateZoneY = w.y() + 14 + Math.sin(ultimateAngle) * halfLength;
+        }
         @Override protected void onActiveUpdate(double dt, Wielder w, CombatContext c) {
             ultimateElapsed+=dt;
             double thrustDuration=number("ultimate.thrustDuration",1),interval=thrustDuration/number("ultimate.thrusts",16);
             while(thrustCount<(int)number("ultimate.thrusts",16)&&ultimateElapsed>=nextThrust){thrust(w,c);thrustCount++;nextThrust=thrustCount*interval;}
-            if(!finalSweep&&ultimateElapsed>=thrustDuration){
+            double sweepStart=thrustDuration+number("ultimate.sweepChargeDuration",2);if(!finalSweep&&ultimateElapsed>=sweepStart){
                 finalSweep=true;
-                damageFan(w,c,number("ultimate.sweepDamage",55),number("ultimate.sweepRange",190),ultimateAngle,name()+" · quét cuối");
+                finalSweepCameraZoom=true;
+                finalSweepZoomRemaining=.55;
+                c.control().setCameraZoom(.78,.22);
+                c.shakeScreen(1.0);
+                damageFan(w,c,number("ultimate.sweepDamage",55),number("ultimate.sweepRange",190)*1.5,ultimateAngle,name()+" · quét cuối");
                 double cx=w.x()+14,cy=w.y()+14;
-                if(c.target()!=null&&new SectorHitbox(cx,cy,number("ultimate.sweepRange",190),ultimateAngle,Math.PI).intersects(c.target().x(),c.target().y(),c.target().radius()))
+                if(c.target()!=null&&new SectorHitbox(cx,cy,number("ultimate.sweepRange",190)*1.5,ultimateAngle,Math.PI).intersects(c.target().x(),c.target().y(),c.target().radius()))
                     c.stunAndKnockbackTarget(ultimateAngle,number("ultimate.launchDistance",235),number("ultimate.launchSeconds",.35),number("ultimate.launchStun",.65));
-                visuals.add(new VisualEffect(cx,cy,ultimateAngle,2,(int)number("ultimate.sweepFxWidth",420),(int)number("ultimate.sweepFxHeight",400),.32));
+                visuals.add(new VisualEffect(cx,cy,ultimateAngle,2,(int)number("ultimate.sweepFxWidth",420)*2,(int)number("ultimate.sweepFxHeight",400)*2,number("ultimate.sweepDuration",.64)));
             }
         }
     }

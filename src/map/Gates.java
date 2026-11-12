@@ -10,7 +10,7 @@ import java.util.Map;
 
 /**
  * Room doors, ported from the web version: a heavy carved stone block in every room/corridor opening that works like a
- * portcullis. All exits close when combat starts and retract when the room is cleared.
+ * portcullis. It opens on approach, seals an active combat room, and reopens after victory.
  * Top/bottom walls show the carved front (L1 demon maw, L2 moss golem, L3 sea god, L4 arcane eye, L5 two winged demon
  * statues with crossed greatswords); left/right walls show the slab from above, sliding up into the wall.
  */
@@ -20,7 +20,7 @@ final class Gates {
     static final class Part {
         String ty, c;
         double x, y, vx, vy, g, t, life = 1, ph, s, r, floor;
-        boolean hasFloor, hit, lava;
+        boolean hasFloor, hit, lava, bounce;
     }
 
     static final class Gate {
@@ -28,7 +28,11 @@ final class Gates {
         char sd;
         int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, y0 = Integer.MAX_VALUE, y1 = Integer.MIN_VALUE;
         double cx, cy, base, o, tg, mv, acc, wf;
-        boolean vb, locked;
+        /** level 5: sword pose (0 = blades crossed over the doorway, 1 = raised), its speed, the clash flash, spark timer */
+        double swp, swv, flash, scr;
+        boolean vb;
+        boolean locked;
+        boolean wasLocked;
         double transition;
         final List<Part> ps = new ArrayList<>();
     }
@@ -61,7 +65,6 @@ final class Gates {
             o.cx = (o.x0 + o.x1 + 1) / 2.0 * T;
             o.cy = (o.y0 + o.y1 + 1) / 2.0 * T;
             o.base = (o.sd == 'T' || o.sd == 'B') ? (o.y1 + 1) * T : o.cy;
-            o.o = o.tg = 1;
             list.add(o);
         }
     }
@@ -70,14 +73,33 @@ final class Gates {
         return g.sd == 'L' || g.sd == 'R';
     }
 
-    boolean canSealRoom(Room room, double x, double y, double radius) {
+    /**
+     * The door whose slab line holds this map point, or null. The slab line is the middle strip of the doorway, right
+     * across the passage: bullets stop there whether the stone is up or down.
+     */
+    Gate at(double x, double y) {
         for (Gate g : list) {
-            if (g.r != room) continue;
-            double dx = x - Util.clamp(x, g.x0 * T, (g.x1 + 1) * T);
-            double dy = y - Util.clamp(y, g.y0 * T, (g.y1 + 1) * T);
-            if (dx * dx + dy * dy < radius * radius) return false;
+            if (x < g.x0 * T || x >= (g.x1 + 1) * T || y < g.y0 * T || y >= (g.y1 + 1) * T) {
+                continue;
+            }
+            double v = side(g) ? x - g.x0 * T : y - g.y0 * T;
+            if (v >= 8 && v <= 24) {
+                return g;
+            }
         }
-        return true;
+        return null;
+    }
+
+    /** everything a door can cover while it moves, in map units: {x0, y0, x1, y1} */
+    double[] bounds(Gate g) {
+        double X0 = g.x0 * T, X1 = (g.x1 + 1) * T;
+        if (side(g)) {
+            return new double[]{g.cx - 20, g.y0 * T - 6, g.cx + 20, (g.y1 + 1) * T + 4};
+        }
+        if (li == 4) { // the two statues with their swords raised
+            return new double[]{X0 - 72, g.base - 170, X1 + 72, g.base + 8};
+        }
+        return new double[]{X0 - 10, g.base - (gLift(g.sd) + gateHb(g.sd) + GHEAD[li] + 6) * PXS, X1 + 10, g.base + 6};
     }
 
     // ------------------------------------------------------------ palettes
@@ -610,51 +632,15 @@ final class Gates {
     }
 
     private Part gPart(Gate g) {
+        return gPart(g, 60);
+    }
+
+    private Part gPart(Gate g, int cap) {
         Part q = new Part();
-        if (g.ps.size() < 60) {
+        if (g.ps.size() < cap) {
             g.ps.add(q);
         }
         return q;
-    }
-
-    private void transitionParticles(Gate g, boolean closing) {
-        double cx = g.cx, cy = side(g) ? g.cy : g.base - 14;
-        for (int i = 0; i < 18; i++) {
-            double angle = i * Math.PI * 2 / 18;
-            double spread = closing ? 32 : 8;
-            Part q = gPart(g);
-            q.x = cx + Math.cos(angle) * spread;
-            q.y = cy + Math.sin(angle) * spread * .6;
-            q.vx = Math.cos(angle) * (closing ? -38 : 65);
-            q.vy = Math.sin(angle) * (closing ? -24 : 40) - 15;
-            q.life = rnd(.4, .8);
-            q.ph = rnd(0, 6);
-            switch (li) {
-                case 0:
-                    q.ty = i % 3 == 0 ? "ember" : "dust";
-                    q.c = "#b59a70";
-                    q.g = 80;
-                    break;
-                case 1:
-                    q.ty = "leaf";
-                    q.c = i % 2 == 0 ? "#8ac850" : "#4a8a3a";
-                    q.g = 25;
-                    break;
-                case 2:
-                    q.ty = "bub";
-                    q.s = i % 3 == 0 ? 2 : 1;
-                    q.vy -= 25;
-                    break;
-                case 3:
-                    q.ty = "spk";
-                    break;
-                default:
-                    q.ty = i % 4 == 0 ? "smoke" : "ember";
-                    q.r = 2;
-                    q.g = q.ty.equals("smoke") ? -20 : 80;
-                    break;
-            }
-        }
     }
 
     /** where the moving edge of the block is (map coords): {x0, x1, y, top} */
@@ -667,40 +653,42 @@ final class Gates {
         return new double[]{g.cx - 6 * PXS, g.cx + 6 * PXS, g.y0 * T + (Lh + 6 - off) * PXS, g.y0 * T};
     }
 
+    /** a door near the player just slammed shut this frame (the camera may shake a little), and how hard */
+    boolean slam;
+    double slamK;
+
     void update(double dt, double px, double py) {
+        slam = false;
+        slamK = 0;
         for (Gate g : list) {
+            boolean near;
+            if (!side(g)) {
+                near = Math.abs(px - g.cx) < 2 * T && Math.abs(py - (g.base - T / 2.0)) < 2.8 * T;
+            } else {
+                near = Math.abs(py - g.cy) < 2 * T && Math.abs(px - g.cx) < 2.8 * T;
+            }
             double was = g.o;
             boolean close = Math.hypot(px - g.cx, py - g.cy) < 360;
-            boolean locked = g.r.isLocked();
-            if (g.locked != locked) {
-                g.locked = locked;
-                g.transition = .65;
-                g.acc = 0;
-                if (close) transitionParticles(g, locked);
-            }
+            g.wasLocked = g.locked;
+            g.locked = g.r.isLocked() || (g.r.isBoss() && L.cleared < L.normalCount);
+            if (g.wasLocked && !g.locked) g.transition = .35;
             g.transition = Math.max(0, g.transition - dt);
-            g.tg = locked ? 0 : 1;
-            g.o = g.tg > g.o ? Math.min(1, g.o + dt * 2.2) : g.tg < g.o ? Math.max(0, g.o - dt * 3.4) : g.o;
+            g.tg = !g.locked && near ? 1 : 0;
+            g.o = g.tg > g.o ? Math.min(1, g.o + dt * 2.6) : g.tg < g.o ? Math.max(0, g.o - dt * 6.5) : g.o;
             g.mv = (g.o - was) / Math.max(dt, 1e-3);
-            g.wf = Math.abs(g.mv) > .05 ? .5 : Math.max(0, g.wf - dt);
+            if (was > 0 && g.o == 0 && Math.hypot(px - g.cx, py - g.cy) < 200 && !(li == 4 && !side(g))) {
+                slam = true;
+                slamK = Math.max(slamK, .12);
+            }
+            if (li == 4 && !side(g)) {
+                dmSwing(g, dt, px, py, close);
+            }
             if (!close) {
                 g.ps.clear();
                 continue;
             }
             if (was > 0 && g.o == 0) {
-                if (li == 4 && !side(g)) {
-                    double[] c = dmCross(g);
-                    for (int i = 0; i < 12; i++) {
-                        Part q = gPart(g);
-                        q.ty = "ember";
-                        q.x = c[0];
-                        q.y = c[1];
-                        q.vx = rnd(-120, 120);
-                        q.vy = rnd(-140, -30);
-                        q.g = 300;
-                        q.life = rnd(.25, .5);
-                    }
-                } else {
+                if (!(li == 4 && !side(g))) {
                     double[] e = gateEdge(g);
                     for (int i = 0; i < 14; i++) {
                         Part q = gPart(g);
@@ -718,10 +706,9 @@ final class Gates {
             }
             // themed effects
             g.acc += dt;
-            boolean mov = Math.abs(g.mv) > .05, open = g.o > .98;
+            boolean mov = (li == 4 && !side(g)) ? Math.abs(g.swv) > .3 : Math.abs(g.mv) > .05, open = g.o > .98;
             double[] e = gateEdge(g);
             double rate = mov ? (li == 2 ? 24 : li == 3 ? 30 : li == 4 ? 16 : 18) : open ? (li == 1 ? 4 : li == 2 ? 4 : li == 3 ? 3 : li == 4 ? 6 : 2.5) : (li == 4 ? 1.2 : 0);
-            g.acc = rate > 0 ? Math.min(g.acc, 1 / rate + dt) : 0;
             while (rate > 0 && g.acc > 1 / rate) {
                 g.acc -= 1 / rate;
                 if (li == 0) {
@@ -831,6 +818,20 @@ final class Gates {
                 q.vy += q.g * dt;
                 q.x += q.vx * dt;
                 q.y += q.vy * dt;
+                if (q.bounce && q.hasFloor && q.y >= q.floor && q.vy > 0) { // sparks skip along the floor
+                    q.y = q.floor;
+                    q.vy = -q.vy * .32;
+                    q.vx *= .55;
+                    if (q.vy > -35) {
+                        q.vy = 0;
+                        q.g = 0;
+                        q.vx *= .5;
+                        q.bounce = false;
+                        q.hit = true;
+                        q.t = Math.max(q.t, q.life - .18);
+                    }
+                    continue;
+                }
                 if (q.hasFloor && q.y >= q.floor && !q.hit) {
                     q.hit = true;
                     q.y = q.floor;
@@ -850,45 +851,27 @@ final class Gates {
         return Util.c(s);
     }
 
-    /** A themed seal covers the collision plane immediately, then dissolves as the door retracts. */
-    void drawSeal(MapRenderer M, Gate g, double time) {
-        double alpha = g.locked ? .65 + .12 * Math.sin(time * 4) : g.transition / .65;
-        if (alpha <= 0) return;
-        int color = L.th.light;
-        double cx = g.cx, cy = side(g) ? g.cy : g.base - 14;
-        double x0 = g.x0 * T + 3, x1 = (g.x1 + 1) * T - 3;
-        double y0 = g.y0 * T + 3, y1 = (g.y1 + 1) * T - 3;
-        M.bA(alpha * .18);
-        M.pR(x0, y0, (x1 - x0) / PXS, (y1 - y0) / PXS, color);
-        M.bA(alpha * .7);
-        // The full-width energy lattice makes every sealed lane visible from either side.
-        if (side(g)) {
-            for (double y = y0 + 4; y < y1; y += 12) {
-                M.bLine(x0, y, x1, y + (li == 1 ? 4 : 0), color);
-            }
-        } else {
-            for (double x = x0 + 4; x < x1; x += 12) {
-                M.bLine(x, y0, x + (li == 1 ? 4 : 0), y1, color);
-            }
-        }
-        M.bA(1);
-        double radius = g.locked ? 13 : 13 + (1 - g.transition / .65) * 24;
-        M.ring(cx, cy, radius, alpha * .8, color);
-        if (g.locked) {
-            M.bA(alpha);
-            M.bLine(cx, cy - 8, cx + 7, cy, color);
-            M.bLine(cx + 7, cy, cx, cy + 8, color);
-            M.bLine(cx, cy + 8, cx - 7, cy, color);
-            M.bLine(cx - 7, cy, cx, cy - 8, color);
-            M.bR(cx - 1, cy - 3, 1, 3, color);
-            M.bA(1);
-        }
-    }
-
     void drawGatePs(MapRenderer M, Gate g, double time) {
+        if (g.flash > .5 && li == 4 && !side(g)) { // the white star of the clash, for a few frames
+            double[] c = dmCross(g);
+            double f = (g.flash - .5) / .5, L = 12 + 36 * f, cx = Math.round(c[0]), cy = Math.round(c[1]);
+            M.hRa(cx - L, cy, (int) (2 * L) + 1, 1, "#ffe9a8", .95);
+            M.hRa(cx, cy - L * .8, 1, (int) (1.6 * L) + 1, "#ffe9a8", .95);
+            M.hRa(cx - L * .55, cy - 1, (int) (L * 1.1) + 1, 3, "#ffffff", .9);
+            M.hRa(cx - 1, cy - L * .45, 3, (int) (L * .9) + 1, "#ffffff", .9);
+            for (int i = 1; i <= (int) (L * .3); i++) { // short diagonal rays
+                double al = .8 * (1 - i / (L * .3 + 1));
+                M.hRa(cx + i, cy + i, 1, 1, "#fff6d8", al);
+                M.hRa(cx - i, cy + i, 1, 1, "#fff6d8", al);
+                M.hRa(cx + i, cy - i, 1, 1, "#fff6d8", al);
+                M.hRa(cx - i, cy - i, 1, 1, "#fff6d8", al);
+            }
+            M.hRa(cx - 3, cy - 3, 7, 7, "#ffffff", 1);
+        }
         if (g.ps.isEmpty()) {
             return;
         }
+        M.free(true); // the sparks, dust and leaves glide instead of hopping on the art grid
         for (Part q : g.ps) {
             double u = q.t / q.life;
             M.bA(u < .7 ? 1 : u < .85 ? .6 : .3);
@@ -945,11 +928,32 @@ final class Gates {
                     M.bR(q.x, q.y, 1, 1, u < .5 ? "#ffd060" : "#ff6a1e");
                     M.bR(q.x - q.vx * .015, q.y - q.vy * .015, 1, 1, "#c8300e");
                     break;
+                case "wave": { // the shock ring of the clash
+                    M.bA(1);
+                    double r = 6 + 62 * Math.sqrt(u) * (.6 + .4 * q.s), al = (1 - u) * .85;
+                    int n = 48;
+                    for (int i = 0; i < n; i++) {
+                        double an = i * Math.PI * 2 / n;
+                        M.hRa(q.x + Math.cos(an) * r - 1, q.y + Math.sin(an) * r * .62 - 1, 3, 2, i % 2 == 0 ? "#ffe8b0" : "#ffb860", al);
+                    }
+                    break;
+                }
+                case "spark": { // a white-hot streak that cools to orange as it flies
+                    M.bA(1);
+                    String head = u < .18 ? "#ffffff" : u < .42 ? "#fff2a8" : u < .7 ? "#ffc04a" : "#ff7a24";
+                    String tail = u < .3 ? "#ffd870" : u < .6 ? "#ff9a30" : "#d8481a";
+                    double fade = u < .75 ? 1 : (1 - u) / .25;
+                    double tl = .03, tx = q.x - q.vx * tl, ty = q.y - q.vy * tl;
+                    M.hLine(tx, ty, q.x, q.y, 1.2, tail, .85 * fade);
+                    M.hRa(q.x - 1, q.y - 1, 2, 2, head, fade);
+                    break;
+                }
                 default:
                     break;
             }
         }
         M.bA(1);
+        M.free(false);
     }
 
     /** front block (top and bottom walls); px/py = player, for the see-through when walking behind a bottom door */
@@ -973,7 +977,7 @@ final class Gates {
         }
         int off = (int) Math.round(g.o * gLift(g.sd));
         double by = base - ((li == 0 ? 3 : 0) + off) * PXS;
-        int v = (li == 1 || li == 3) ? (g.locked || g.o > .12 ? 1 : 0) : 0;
+        int v = (li == 1 || li == 3) ? (g.o > .12 ? 1 : 0) : 0;
         BufferedImage[] S = gateSpr(W, Hs, v);
         // the vines of the golem stretch, then snap as the block rises
         if (li == 1) {
@@ -1024,6 +1028,7 @@ final class Gates {
         }
         // L3: a small waterfall pours from the block while it moves
         if (li == 2 && (Math.abs(g.mv) > .05 || g.wf > 0)) {
+            g.wf = Math.abs(g.mv) > .05 ? .5 : Math.max(0, g.wf - 1 / 60.0);
             M.bA(g.wf < .25 && Math.abs(g.mv) <= .05 ? .6 : 1);
             double[] fxs = {X0 + 10 * PXS, g.cx - PXS, X1 - 12 * PXS};
             for (double fx : fxs) {
@@ -1102,16 +1107,12 @@ final class Gates {
 
     /** light from the doors: demon eyes, golem eyes, the arcane eye, lava veins */
     void gateGlow(Gate g, MapRenderer.GlowFn glow, double time) {
-        if (g.locked || g.transition > 0) {
-            glow.at(g.cx, side(g) ? g.cy : g.base - 14, 48, L.th.light,
-                    g.locked ? .16 + .04 * Math.sin(time * 4) : .25 * g.transition / .65);
-        }
         if (li == 4 && !side(g)) {
             dmGlowL(g, glow);
             return;
         }
         double[] e = gateEdge(g);
-        double a = g.locked ? .7 + .15 * Math.sin(time * 3) : Math.min(1, g.o * 1.5);
+        double a = Math.min(1, g.o * 1.5);
         if (side(g)) {
             if (li == 4) {
                 glow.at(g.cx, (e[3] + e[2]) / 2, 40, 0xFF6A2A, .12 + .12 * a);
@@ -1163,7 +1164,7 @@ final class Gates {
 
     /** big statue (1.5x) towering over the wall, so the sword reads as a normal greatsword */
     static final DM DMF = new DM(1.5, new double[]{29.25, 30.75}, new double[]{34.5, 15.75}, new double[]{26.25, .75}, 28, -32, 46, true, 84, 84, 2, 27);
-    static final int DM_N = 24;
+    static final int DM_N = 48;
 
     static double dmEase(double o) {
         return o <= 0 ? 0 : o >= 1 ? 1 : o * o * (3 - 2 * o);
@@ -1426,7 +1427,120 @@ final class Gates {
     }
 
     static int dmK(Gate g) {
-        return (int) Math.round(dmEase(g.o) * DM_N);
+        return (int) Math.round(Math.max(0, Math.min(1, g.swp)) * DM_N);
+    }
+
+    /**
+     * Level 5: the statues heave their greatswords up when the player comes near and bring them crashing down when the
+     * player leaves. The blades clash with a burst of sparks, a flash and a jolt; while they slide over each other a
+     * stream of sparks shoots out of the contact point, and they bounce once or twice before they settle.
+     */
+    private void dmSwing(Gate g, double dt, double px, double py, boolean close) {
+        double p0 = g.swp;
+        if (g.tg > .5) {
+            double[] r = Util.smoothDamp(g.swp, 1, g.swv, .3, dt);
+            g.swp = r[0];
+            g.swv = r[1];
+        } else {
+            g.swv -= dt * 34;
+            g.swp += g.swv * dt;
+            if (g.swp <= 0) {
+                double hit = -g.swv;
+                g.swp = 0;
+                g.swv = hit > 2.4 ? hit * .26 : 0;
+                if (hit > 1.6 && close) {
+                    clang(g, Math.min(1, hit / 7.5), px, py);
+                }
+            }
+        }
+        g.flash = Math.max(0, g.flash - dt * 4.5);
+        double sp = Math.abs(g.swp - p0) / Math.max(dt, 1e-4);
+        if (close && g.swp < .42 && sp > .35) {
+            g.scr += dt * Math.min(150, 70 * sp);
+            while (g.scr >= 1) {
+                g.scr -= 1;
+                spark(g, false, Math.min(1, sp / 4));
+            }
+        }
+    }
+
+    private void spark(Gate g, boolean burst, double k) {
+        double[] c = dmCross(g);
+        Part q = gPart(g, 170);
+        q.ty = "spark";
+        double a, v;
+        if (burst) {
+            a = Math.random() < .8 ? -Math.PI / 2 + rnd(-1.45, 1.45) : rnd(.2, Math.PI - .2);
+            v = rnd(150, 430) * (.55 + .45 * k);
+        } else { // shot out sideways along the blades as they grind
+            a = Math.random() < .5 ? Math.PI + rnd(-.55, .3) : rnd(-.3, .55);
+            v = rnd(110, 280) * (.6 + .4 * k);
+        }
+        q.x = c[0] + rnd(-3, 3);
+        q.y = c[1] + rnd(-3, 3);
+        q.vx = Math.cos(a) * v;
+        q.vy = Math.sin(a) * v - (burst ? 30 : 70);
+        q.g = 640;
+        q.life = rnd(.35, burst ? .95 : .6);
+        q.hasFloor = true;
+        q.bounce = true;
+        q.floor = c[1] + rnd(14, 48);
+        q.ph = Math.random();
+    }
+
+    private void clang(Gate g, double k, double px, double py) {
+        g.flash = Math.max(g.flash, .45 + .55 * k);
+        int n = (int) (20 + 46 * k);
+        for (int i = 0; i < n; i++) {
+            spark(g, true, k);
+        }
+        double[] c = dmCross(g);
+        for (int i = 0; i < 4 + 8 * k; i++) { // hot chips and embers drifting off
+            Part q = gPart(g, 170);
+            q.ty = "ember";
+            q.x = c[0] + rnd(-6, 6);
+            q.y = c[1] + rnd(-6, 6);
+            q.vx = rnd(-70, 70);
+            q.vy = rnd(-150, -40);
+            q.g = 220;
+            q.life = rnd(.5, 1);
+        }
+        for (int i = 0; i < 3 + 4 * k; i++) {
+            Part q = gPart(g, 170);
+            q.ty = "smoke";
+            q.x = c[0] + rnd(-8, 8);
+            q.y = c[1] + rnd(-4, 4);
+            q.vx = rnd(-18, 18);
+            q.vy = rnd(-26, -10);
+            q.life = rnd(.6, 1);
+            q.r = rnd(1.5, 3);
+        }
+        Part w = gPart(g, 170); // a ring of hot air bursts out of the clash
+        w.ty = "wave";
+        w.x = c[0];
+        w.y = c[1];
+        w.life = .3;
+        w.s = k;
+        if (Math.hypot(px - g.cx, py - g.cy) < 340) {
+            slam = true;
+            slamK = Math.max(slamK, .14 + .2 * k);
+        }
+    }
+
+    /** level 5 doors light the floor when the blades clash, and every bright spark gives a little light */
+    void gateHoles(Gate g, Ambient.HoleFn f) {
+        if (li != 4 || side(g)) {
+            return;
+        }
+        if (g.flash > 0) {
+            double[] c = dmCross(g);
+            f.at(c[0], c[1] + 10, 60 + 110 * g.flash, Math.min(1, g.flash * 1.1));
+        }
+        for (Part q : g.ps) {
+            if ("spark".equals(q.ty) && q.t / q.life < .55) {
+                f.at(q.x, q.y, 16, .55);
+            }
+        }
     }
 
     /** {x, y, flip} of the two statues beside a top/bottom doorway */
@@ -1448,8 +1562,21 @@ final class Gates {
         boolean f = st[2] != 0;
         double[] an = dmAnchor(f);
         M.dS(demonSpr(k), st[0], st[1], an[0], an[1], alpha, f);
-        double ga = g.o > .98 ? .8 + .2 * Math.sin(time * 5) : .45 + .25 * g.o + .1 * Math.sin(time * 2.2);
-        M.dS(demonGlow(), st[0], st[1], an[0], an[1], alpha * ga, f);
+        double ga = g.swp > .98 ? .8 + .2 * Math.sin(time * 5) : .45 + .25 * g.swp + .1 * Math.sin(time * 2.2);
+        M.dS(demonGlow(), st[0], st[1], an[0], an[1], alpha * Math.min(1, ga + g.flash), f);
+        if (g.flash > .25) {
+            M.dS(demonGlow(), st[0], st[1], an[0], an[1], alpha * (g.flash - .25), f);
+        }
+        // a glint of light runs along each raised blade now and then
+        double gp = (time * .32 + (f ? .5 : 0) + g.cx * .001) % 1;
+        if (g.swp > .96 && gp < .22) {
+            double[] h = dmHand(st, k);
+            double t = 3 + (DMF.len - 3) * (gp / .22), bx = h[0] + Math.cos(h[2]) * t * PXS, by = h[1] + Math.sin(h[2]) * t * PXS;
+            double a2 = alpha * Math.sin(gp / .22 * Math.PI);
+            M.hRa(bx - 1, by - 1, 2, 2, "#ffffff", a2);
+            M.hRa(bx - 4, by, 8, 1, "#ffffff", a2 * .55);
+            M.hRa(bx, by - 4, 1, 8, "#ffffff", a2 * .55);
+        }
     }
 
     void drawDemonF(MapRenderer M, Gate g, double time, double px, double py) {
@@ -1547,9 +1674,20 @@ final class Gates {
             double ey = st[1] - (dmBH() - 7 * DMF.S) * PXS;
             glow.at(st[0], ey, 22 * DMF.S, 0xFF2A1A, .28 * a);
         }
-        if (Math.abs(g.mv) > .05) {
+        if (Math.abs(g.swv) > .3 || g.flash > 0) {
             double[] c = dmCross(g);
-            glow.at(c[0], c[1], 30, 0xFFB040, .3);
+            glow.at(c[0], c[1], 30 + 70 * g.flash, 0xFFC060, .3 + .5 * g.flash);
+            if (g.flash > .2) {
+                glow.at(c[0], c[1], 10, 0xFFFFF0, .55 * g.flash);
+            }
+        }
+        for (Part q : g.ps) {
+            if ("spark".equals(q.ty)) {
+                double u = q.t / q.life;
+                if (u < .7) {
+                    glow.at(q.x, q.y, 10, 0xFFB040, .32 * (1 - u));
+                }
+            }
         }
     }
 }

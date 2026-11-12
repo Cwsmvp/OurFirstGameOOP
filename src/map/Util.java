@@ -65,6 +65,22 @@ final class Util {
         return Math.max(lo, Math.min(hi, v));
     }
 
+    /**
+     * Critically damped spring towards target (no overshoot, no jerk): returns {new value, new velocity}.
+     * smoothTime is roughly the time to get there.
+     */
+    static double[] smoothDamp(double cur, double target, double vel, double smoothTime, double dt) {
+        double om = 2 / Math.max(1e-4, smoothTime), x = om * dt, e = 1 / (1 + x + .48 * x * x + .235 * x * x * x);
+        double ch = cur - target, tmp = (vel + om * ch) * dt;
+        vel = (vel - om * tmp) * e;
+        double out = target + (ch + tmp) * e;
+        if ((target - cur > 0) == (out > target)) {
+            out = target;
+            vel = 0;
+        }
+        return new double[]{out, vel};
+    }
+
     /** Seeded generator (mulberry32), so the same seed always builds the same map. */
     static final class Rng {
         private int s;

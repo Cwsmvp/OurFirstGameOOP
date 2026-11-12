@@ -16,11 +16,18 @@ public final class CombatContext {
     private final List<DebugHitbox> recentHitboxes = new ArrayList<>();
     private final WielderControl control;
     private final DoubleConsumer damageListener;
-    private final DoubleConsumer screenShake;
+    private final java.util.function.BiConsumer<Double, Double> screenShake;
     private final DoubleConsumer hitStop;
     private final BiConsumer<Double, Double> slowMotion;
     private double cameraX, cameraY;
     private Terrain terrain;
+    private final List<ExtraEntity> extraEntities = new ArrayList<>();
+
+    /** Drawable entity injected by a weapon for Y-sorted rendering in PlayState. */
+    public interface ExtraEntity {
+        double sortY();
+        void draw(Graphics2D g);
+    }
 
     /** Map services supplied by the play state, without coupling weapons to a map implementation. */
     public interface Terrain {
@@ -33,7 +40,7 @@ public final class CombatContext {
 
     public CombatContext(List<CombatTarget> targets, EffectManager effects, boolean drawHitboxes,
                          WielderControl control, DoubleConsumer damageListener,
-                         DoubleConsumer screenShake, DoubleConsumer hitStop,
+                         java.util.function.BiConsumer<Double, Double> screenShake, DoubleConsumer hitStop,
                          BiConsumer<Double, Double> slowMotion) {
         this.targets = targets;
         this.effects = effects;
@@ -54,6 +61,9 @@ public final class CombatContext {
         drawHitboxes = enabled;
         if (!enabled) recentHitboxes.clear();
     }
+    public List<ExtraEntity> extraEntities() { return extraEntities; }
+    public void addExtraEntity(ExtraEntity entity) { if (entity != null) extraEntities.add(entity); }
+    public void clearExtraEntities() { extraEntities.clear(); }
 
     public void update(double dt) {
         if (!drawHitboxes) return;
@@ -85,12 +95,37 @@ public final class CombatContext {
         return terrain != null && terrain.hitByBullet(x, y, Math.max(1, (int) Math.round(damage)));
     }
 
+    /** Damage breakable map objects under a weapon hitbox without applying that hit to combat targets. */
+    public void damageTerrain(Hitbox hitbox, double damage) {
+        if (terrain != null && hitbox != null && damage > 0) {
+            terrain.damageArea(hitbox, Math.max(1, (int) Math.round(damage)));
+        }
+    }
+
     public void hit(DamageInfo info) { hit(target, info); }
 
     public void hit(CombatTarget target, DamageInfo info) {
+        hit(target, info, 0);
+    }
+
+    public void hitGolden(CombatTarget target, DamageInfo info) {
+        hit(target, info, 1);
+    }
+
+    public void hitSakura(CombatTarget target, DamageInfo info) {
+        hit(target, info, 2);
+    }
+
+    public void hitSakura(Hitbox hitbox, DamageInfo info) {
+        hit(hitbox, info, 2);
+    }
+
+    private void hit(CombatTarget target, DamageInfo info, int hitStyle) {
         if (target == null || !target.isAlive() || info.amount() <= 0) return;
         target.takeDamage(info.amount());
-        effects.damageNumber(target.x(), target.y() - target.radius(), info.amount());
+        if (hitStyle == 2) effects.sakuraHitSprite(target.x(), target.y(), target.radius());
+        else effects.hitSprite(target.x(), target.y(), target.radius(), hitStyle == 1);
+        effects.damageNumber(target, target.x(), target.y() - target.radius(), info.amount());
         effects.burstPalette(target.x(), target.y(), 5,
                 new Color(255, 235, 180), new Color(255, 128, 90), Color.WHITE);
         damageListener.accept(info.amount());
@@ -98,6 +133,10 @@ public final class CombatContext {
 
     /** Each target inside the hitbox is damaged once by this hit. */
     public void hit(Hitbox hitbox, DamageInfo info) {
+        hit(hitbox, info, 0);
+    }
+
+    private void hit(Hitbox hitbox, DamageInfo info, int hitStyle) {
         if (drawHitboxes) recentHitboxes.add(new DebugHitbox(hitbox));
         if (terrain != null && info.amount() > 0) {
             terrain.damageArea(hitbox, Math.max(1, (int) Math.round(info.amount())));
@@ -105,7 +144,7 @@ public final class CombatContext {
         for (CombatTarget candidate : targets) {
             if (candidate != null && candidate.isAlive()
                     && hitbox.intersects(candidate.x(), candidate.y(), candidate.radius())) {
-                hit(candidate, info);
+                hit(candidate, info, hitStyle);
             }
         }
     }
@@ -133,7 +172,8 @@ public final class CombatContext {
 
     public void burst(double x, double y, int count, Color color) { effects.burst(x, y, count, color); }
     public void burstPalette(double x, double y, int count, Color... colors) { effects.burstPalette(x, y, count, colors); }
-    public void shakeScreen(double intensity) { screenShake.accept(Math.max(0, intensity)); }
+    public void shakeScreen(double intensity) { shakeScreen(intensity, .65); }
+    public void shakeScreen(double intensity, double seconds) { screenShake.accept(Math.max(0, intensity), Math.max(0, seconds)); }
     public void hitStop(double seconds) { hitStop.accept(Math.max(0, seconds)); }
     public void slowMotion(double seconds, double factor) {
         slowMotion.accept(Math.max(0, seconds), Math.max(.05, Math.min(1, factor)));

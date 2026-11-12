@@ -24,8 +24,21 @@ final class Clusters {
         BufferedImage cv;
         BufferedImage[] anim;
         double animRate;
+        /** bamboo and kelp: the plants are painted live so they sway (null for still groups) */
+        Sway sw;
         boolean bam;
+        /** shake after a shot (bamboo and kelp sway, web shakePine), and the tile column that was hit */
+        double shk;
+        int shx;
         final List<double[]> glows = new ArrayList<>();
+        /**
+         * Level 4 bookshelves (see Shelves): sk = -1 not a shelf, 0 iron-bound and bullet-proof, 1 old and rickety (breaks
+         * after several shots), 2 overstuffed (books fall out when shot). stage = how damaged or emptied the picture is.
+         */
+        int sk = -1, stage, lost;
+        double hp, hp0;
+        /** a broken shelf: its tiles are floor again and only the wreck is drawn */
+        boolean dead;
     }
 
     final Level L;
@@ -51,7 +64,8 @@ final class Clusters {
                 c.tiles.add(m);
                 for (int d : new int[]{1, -1, W, -W}) {
                     int n = m + d;
-                    if (n >= 0 && n < id.length && id[n] < 0 && inner(n)) { id[n] = c.i; q.add(n); }
+                    // level 4: a bookshelf and a crystal that touch stay two objects
+                    if (n >= 0 && n < id.length && id[n] < 0 && inner(n) && L.shelf.contains(n) == L.shelf.contains(m)) { id[n] = c.i; q.add(n); }
                 }
             }
             int x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1;
@@ -66,6 +80,45 @@ final class Clusters {
             list.add(c);
         }
         mix();
+        if (li == 1) for (Cl c : list) if ("rub".equals(c.kind)) L.bare.addAll(c.tiles);
+        if (li == 3) shelfKinds();
+    }
+
+    /**
+     * Level 4: half of the bookshelves are iron-bound (bullet-proof for good), a quarter are old and break after several
+     * shots, a quarter are overstuffed and throw books out when shot. Dealt out over the whole level so the shares hold.
+     */
+    private void shelfKinds() {
+        List<Cl> sh = new ArrayList<>();
+        for (Cl c : list) if (L.shelf.contains(c.tiles.get(0))) sh.add(c);
+        int n = sh.size();
+        if (n == 0) return;
+        R G = mkRng(H2(n * 131 + L.W, L.H * 17 + 5));
+        int nBreak = (int) Math.round(n * .25), nBook = (int) Math.round(n * .25);
+        if (n >= 3) { nBreak = Math.max(1, nBreak); nBook = Math.max(1, nBook); }
+        else if (n == 2) { nBreak = G.n() < .5 ? 1 : 0; nBook = 1 - nBreak; }
+        else { double v = G.n(); nBreak = v < .25 ? 1 : 0; nBook = v >= .25 && v < .5 ? 1 : 0; }
+        int[] kinds = new int[n];
+        for (int i = 0; i < n; i++) kinds[i] = i < nBreak ? 1 : i < nBreak + nBook ? 2 : 0;
+        for (int i = n - 1; i > 0; i--) { int j = (int) (G.n() * (i + 1)), t = kinds[i]; kinds[i] = kinds[j]; kinds[j] = t; }
+        // a shelf that leans on the room's own wall never breaks (the wall behind it has no finished face)
+        for (int i = 0; i < n; i++) if (kinds[i] == 1 && touchesWall(sh.get(i))) {
+            for (int j = 0; j < n; j++) if (kinds[j] != 1 && !touchesWall(sh.get(j))) { kinds[i] = kinds[j]; kinds[j] = 1; break; }
+            if (kinds[i] == 1) kinds[i] = 0;
+        }
+        for (int i = 0; i < n; i++) {
+            Cl c = sh.get(i);
+            c.sk = kinds[i];
+            c.hp0 = c.hp = Math.max(6, Math.min(12, 4 + c.tiles.size()));
+        }
+    }
+
+    private boolean touchesWall(Cl c) {
+        for (int k : c.tiles) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+            int x = k % L.W + dx, y = k / L.W + dy;
+            if (L.tileAt(x, y) == Level.WALL && !L.inner(x, y) || L.tileAt(x, y) == Level.VOID) return true;
+        }
+        return false;
     }
 
     private boolean inner(int k) { return L.tiles[k] == Level.WALL && L.owner[k] == Level.INNER; }
@@ -215,8 +268,17 @@ final class Clusters {
         }
         /** nbPut: draw and mark as part of the solid silhouette. */
         void put(double x, double y, String col) { put(x, y, U(col)); }
+        /** while set, put() paints into this live plant instead of the still image */
+        Sway.Plant cap;
+
         void put(double x, double y, int col) {
             int X = (int) Math.round(x), Y = (int) Math.round(y);
+            if (cap != null) {
+                if (X + CM >= 0 && Y + CM >= 0 && X + CM < w && Y + CM < h) {
+                    cap.add(X + CM, Y + CM, col);
+                }
+                return;
+            }
             set(X, Y, col);
             int k = (Y + CM) * w + X + CM;
             if (k >= 0 && k < mask.length && X + CM >= 0 && X + CM < w) mask[k] = 1;
@@ -333,7 +395,7 @@ final class Clusters {
                 switch (c.kind) {
                     case "log": ClusterArt.logs(this, c); break;
                     case "stump": ClusterArt.stumps(this, c); break;
-                    case "rub": ClusterArt.rubble(this, c); break;
+                    case "rub": ClusterArt.stonePile(this, c); break;
                     default: ClusterArt.bamboo(this, c);
                 }
                 break;
@@ -341,8 +403,7 @@ final class Clusters {
                 if ("atl".equals(c.kind)) ClusterArt.atlantis(this, c); else if ("rub".equals(c.kind)) ClusterArt.rubble(this, c); else ClusterArt.kelp(this, c);
                 break;
             case 3:
-                if (!L.sol.contains(c.tiles.get(0))) return c; // plain bookshelf walls are drawn per tile
-                if (L.mason.contains(c.tiles.get(0))) ClusterArt.shelfCauldron(this, c); else ClusterArt.crystal(this, c);
+                if (c.sk >= 0) ClusterArt.shelves(this, c); else ClusterArt.crystal(this, c);
                 break;
             default: ClusterArt.fallback(this, c);
         }

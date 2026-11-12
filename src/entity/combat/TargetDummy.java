@@ -21,7 +21,7 @@ public final class TargetDummy {
     public double x(){return x;} public double y(){return y;} public double radius(){return 15;} public double health(){return health;}
     public long deathRevision(){return deathRevision;} public boolean crowdControlImmune(){return crowdControlImmune;} public void setCrowdControlImmune(boolean immune){crowdControlImmune=immune;}
     public void update(double dt){statuses.update(dt);if(knockbackRemaining>0){double step=Math.min(dt,knockbackRemaining);x+=knockbackX*step;y+=knockbackY*step;knockbackRemaining-=step;x=Math.max(24,Math.min(936,x));y=Math.max(28,Math.min(512,y));}else if(!statuses.has(StatusEffect.Type.SLOW)&&!statuses.has(StatusEffect.Type.STUNNED)&&!statuses.has(StatusEffect.Type.ROOTED)){x+=direction*18*dt;if(x<500){x=500;direction=1;}else if(x>860){x=860;direction=-1;}}}
-    public void damage(DamageInfo info, EffectManager effects){health-=info.amount();effects.damageNumber(x,y-18,info.amount());effects.burstPalette(x,y,9,DAMAGE_PALETTE);if(health<=0){deathRevision++;health=300;}}
+    public void damage(DamageInfo info, EffectManager effects){health-=info.amount();effects.damageNumber(this,x,y-18,info.amount());effects.hitSprite(x,y,18);effects.burstPalette(x,y,9,DAMAGE_PALETTE);if(health<=0){deathRevision++;health=300;}}
     public void apply(StatusEffect effect){statuses.apply(effect);}
     public void removeStatus(StatusEffect.Type type){statuses.remove(type);}
     public void knockback(double angle,double distance,double duration){double safe=Math.max(.01,duration);knockbackX=Math.cos(angle)*distance/safe;knockbackY=Math.sin(angle)*distance/safe;knockbackRemaining=safe;}

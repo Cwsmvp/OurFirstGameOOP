@@ -32,11 +32,12 @@ public class Monster implements CombatTarget {
     protected static final int FAST_CHASE_SPEED = 4;
 
     // Máu
-    private final int maxHp;
+    private int maxHp;
     public int hp;
 
     // Sát thương cơ bản
-    protected final int attackDamage;
+    protected int attackDamage;
+    private boolean encounterBoss;
 
     // Thời gian hồi chiêu (ms thời gian GAME, không tính lúc pause)
     protected long attackCooldown = 500;
@@ -204,6 +205,14 @@ public class Monster implements CombatTarget {
 
     protected final void configureChaseSpeed(int pixelsPerUpdate) {
         chaseSpeed = Math.max(1, pixelsPerUpdate);
+    }
+
+    /** Mark a spawned monster as having spotted the player. */
+    public final void alertPlayer() {
+        if (!isAlive()) return;
+        state = MonsterState.CHASE;
+        speed = chaseSpeed;
+        updateFacingDirection();
     }
 
     // =====================================
@@ -630,6 +639,28 @@ public class Monster implements CombatTarget {
         return maxHp;
     }
 
+    public boolean isEncounterBoss() {
+        return encounterBoss;
+    }
+
+    /** Applies level progression after construction while preserving each monster's moveset. */
+    public void scaleForEncounter(int level, boolean boss, int bossPhase) {
+        int stage = Math.max(0, Math.min(4, level));
+        encounterBoss = boss;
+        double hpScale = boss ? 1.45 + stage * .13 + bossPhase * .20 : 1.0 + stage * .10;
+        double damageScale = boss ? 1.25 + stage * .10 + bossPhase * .20 : 1.0 + stage * .07;
+        maxHp = Math.max(1, (int) Math.round(maxHp * hpScale));
+        hp = maxHp;
+        attackDamage = Math.max(1, (int) Math.round(attackDamage * damageScale));
+        if (boss) setCombatHitRadius(combatHitRadius * 1.15 * 1.20);
+    }
+
+    public void increaseMaxHealth(double multiplier) {
+        double scale = Math.max(1, multiplier);
+        maxHp = Math.max(1, (int) Math.round(maxHp * scale));
+        hp = Math.max(1, (int) Math.round(hp * scale));
+    }
+
     public boolean isDead() {
         return hp <= 0;
     }
@@ -639,7 +670,7 @@ public class Monster implements CombatTarget {
     @Override public double radius() { return combatHitRadius; }
     @Override public long deathRevision() { return isDead() || state == MonsterState.DEAD ? 1 : 0; }
     @Override public boolean isAlive() { return hp > 0 && state != MonsterState.DEAD; }
-    @Override public boolean crowdControlImmune() { return false; }
+    @Override public boolean crowdControlImmune() { return encounterBoss; }
 
     @Override public void takeDamage(double amount) {
         if (amount > 0 && isAlive()) takeDamage(Math.max(1, (int) Math.round(amount)));
@@ -894,7 +925,7 @@ public class Monster implements CombatTarget {
     }
 
     public final void drawHealthBarOverlay(Graphics2D g2) {
-        if (!isAlive()) return;
+        if (!isAlive() || encounterBoss) return;
 
         int barHeight = Math.max(9, healthBarWidth * (724 / 3) / 2172);
         int centerX = (int) Math.round(x());

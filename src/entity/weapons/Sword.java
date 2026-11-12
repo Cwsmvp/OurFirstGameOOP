@@ -133,6 +133,10 @@ public final class Sword extends Weapon {
         double angle = aimAngle(wielder);
         int form = currentForm();
         BufferedImage sprite = forms[form] != null ? forms[form] : forms[0];
+        double slashScale = currentRange() / number("attack.range", 166.5)
+                * number("effect.slash.scale", 1.15);
+        int slashWidth = (int) (number("effect.slash.width", 142) * slashScale);
+        int slashHeight = (int) (number("effect.slash.height", 71) * slashScale);
 
         if (form > 0) drawAura(g, px, py, angle, form == 2);
         double drawAngle = angle;
@@ -140,13 +144,6 @@ public final class Sword extends Weapon {
             double progress = Math.max(0, Math.min(1, 1 - slashTime / slashDuration));
             double eased = progress * progress * (3 - 2 * progress);
             drawAngle += Math.toRadians(-60 + 120 * eased);
-            double effectAngle = slashDirection + Math.toRadians(-60 + 120 * eased);
-            double effectScale = currentRange() / number("attack.range", 166.5);
-            double effectX = px + Math.cos(slashDirection) * number("effect.slash.offset", 36);
-            double effectY = py + Math.sin(slashDirection) * number("effect.slash.offset", 36);
-            drawEffectSprite(g, slashEffects[form], effectX, effectY, effectAngle,
-                    (int)(number("effect.slash.width", 142) * effectScale),
-                    (int)(number("effect.slash.height", 71) * effectScale));
         }
         if (sprite != null) {
             double offset = number("weapon.drawOffset", 22);
@@ -168,9 +165,19 @@ public final class Sword extends Weapon {
             }
         }
 
+        // Draw the slash after the sword so the attack effect stays visible above it.
+        if (slashTime > 0) {
+            double progress = Math.max(0, Math.min(1, 1 - slashTime / slashDuration));
+            double eased = progress * progress * (3 - 2 * progress);
+            double effectAngle = slashDirection + Math.toRadians(-60 + 120 * eased);
+            double effectX = px + Math.cos(slashDirection) * number("effect.slash.offset", 36);
+            double effectY = py + Math.sin(slashDirection) * number("effect.slash.offset", 36);
+            drawEffectSprite(g, slashEffects[form], effectX, effectY, effectAngle,
+                    slashWidth, slashHeight);
+        }
+
         for (SwordWave wave : waves) {
-            wave.draw(g, slashEffects[2], (int) number("ultimate.waveDrawWidth", 104),
-                    (int) number("ultimate.waveDrawHeight", 52));
+            wave.draw(g, slashEffects[2], slashWidth, slashHeight);
         }
 
         if (context.drawHitboxes() && (basicSlash.phase() == Skill.Phase.ACTIVE || slashTime > 0)) {
@@ -181,6 +188,7 @@ public final class Sword extends Weapon {
     private double currentRange() {
         double range = number("attack.range", 111);
         if (isFormThree()) return range * number("form3.rangeMultiplier", 1.4);
+        range *= number("attack.hitboxScale", 0.5);
         return isFormTwo() ? range * number("form2.rangeMultiplier", 1.25) : range;
     }
 

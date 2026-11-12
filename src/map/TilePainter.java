@@ -11,7 +11,6 @@ import java.util.Map;
  */
 final class TilePainter {
     private static final int K30 = Util.a("#000000", .3), K14 = Util.a("#000000", .14), K16 = Util.a("#000000", .16), K12 = Util.a("#000000", .12);
-    private static final String[] BOOKC = {"#8a2a2a", "#2a4a8a", "#c9a55a", "#3a6a32", "#6a3a8a", "#a8602a", "#2a6a6a"};
 
     private final Level L;
     private final int li;
@@ -35,12 +34,79 @@ final class TilePainter {
         p.r(bx + ax, by + ay, w, h, Util.c(c));
     }
 
+    private static final String[] SANDC = {"#d3c393", "#e6dbb4", "#b5a374", "#9a875c", "#eab7a6", "#8e8064"};
+
+    private double sv(int a, int b) {
+        return (a < 0 || b < 0 || a >= L.W || b >= L.H) ? 0 : L.sand[b * L.W + a] / 255.0;
+    }
+
+    /** web sandPx: yellow-white sand patches on the level 3 floor, a smooth field from the tile mask plus noise */
+    private void sandPx(int x, int y) {
+        boolean any = false;
+        for (int j = -1; j <= 1 && !any; j++) {
+            for (int i = -1; i <= 1; i++) {
+                int xx = x + i, yy = y + j;
+                if (xx >= 0 && yy >= 0 && xx < L.W && yy < L.H && L.sand[yy * L.W + xx] != 0) {
+                    any = true;
+                    break;
+                }
+            }
+        }
+        if (!any) {
+            return;
+        }
+        for (int py = 0; py < 16; py++) {
+            int run = 0, rc = -1;
+            for (int px = 0; px <= 16; px++) {
+                int c = -1;
+                if (px < 16) {
+                    int gx = x * 16 + px, gy = y * 16 + py;
+                    double fx = (gx + .5) / 16 - .5, fy = (gy + .5) / 16 - .5;
+                    int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy);
+                    double u = fx - ix, v = fy - iy;
+                    double val = (sv(ix, iy) * (1 - u) + sv(ix + 1, iy) * u) * (1 - v) + (sv(ix, iy + 1) * (1 - u) + sv(ix + 1, iy + 1) * u) * v
+                            + .2 * Clusters.vn(gx, gy, 7, 11) + .08 * Clusters.vn(gx, gy, 3, 5);
+                    if (val > .5) {
+                        if (val < .555) {
+                            c = 3;
+                        } else {
+                            long hh = Clusters.H2(gx * 3 + 1, gy * 7 + 2) % 1000;
+                            boolean wv = Math.floorMod(gy + (int) Math.round(1.6 * Math.sin(gx * .33 + gy * .05)) + 10, 5) == 0;
+                            c = hh < 4 ? 4 : hh < 9 ? 5 : hh < 55 ? 2 : (wv && hh < 560) || hh < 95 ? 1 : 0;
+                        }
+                    }
+                }
+                if (c != rc) {
+                    if (rc >= 0) {
+                        PR(run, py, px - run, 1, SANDC[rc]);
+                    }
+                    run = px;
+                    rc = c;
+                }
+            }
+        }
+    }
+
     private static long H2(int a, int b) {
         return Util.hash(a, b);
     }
 
     private boolean isOp(int x, int y) {
-        return L.isOpen(x, y);
+        return L.isOpen(x, y) || bare(x, y);
+    }
+
+    /** cover that lies straight on the floor: its tile is painted as the room's floor */
+    private boolean bare(int x, int y) {
+        return x >= 0 && y >= 0 && x < L.W && y < L.H && !L.bare.isEmpty() && L.bare.contains(L.idx(x, y));
+    }
+
+    private int roomAt(int x, int y) {
+        for (Room r : L.rooms) {
+            if (x >= r.x0 && y >= r.y0 && x < r.x0 + r.w && y < r.y0 + r.h) {
+                return r.id;
+            }
+        }
+        return -1;
     }
 
     private boolean faceW(int x, int y) {
@@ -56,8 +122,9 @@ final class TilePainter {
         gy0 = y * 16;
         int k = L.idx(x, y), t = L.tiles[k];
         long h = H2(x, y);
-        if (t == Level.FLOOR) {
-            int o = L.owner[k];
+        boolean bare = bare(x, y);
+        if (t == Level.FLOOR || bare) {
+            int o = bare ? roomAt(x, y) : L.owner[k];
             if (o >= 0) {
                 floorRoom(x, y, h, L.rooms.get(o));
             } else {
@@ -139,26 +206,32 @@ final class TilePainter {
             }
             PR(0, 15, 16, 1, P.out);
         } else if (N) {
-            rimH(0, P);
+            rimH(0, facing(x, y - 1, P));
         }
+        // the rim stones along a room keep the room's colour even where the wall itself belongs to a corridor (beside a door)
         if (E) {
-            rimV(10, P, 0, 16);
+            rimV(10, facing(x + 1, y, P), 0, 16);
         }
         if (Wd) {
-            rimV(0, P, 0, 16);
+            rimV(0, facing(x - 1, y, P), 0, 16);
         }
         if (!N && !E && isOp(x + 1, y - 1)) {
-            stone(10, 0, 6, 6, P, 0, 16);
+            stone(10, 0, 6, 6, facing(x + 1, y - 1, P), 0, 16);
         }
         if (!N && !Wd && isOp(x - 1, y - 1)) {
-            stone(0, 0, 6, 6, P, 0, 16);
+            stone(0, 0, 6, 6, facing(x - 1, y - 1, P), 0, 16);
         }
         if (!S && !E && isOp(x + 1, y + 1)) {
-            rimV(10, P, 0, 16);
+            rimV(10, facing(x + 1, y + 1, P), 0, 16);
         }
         if (!S && !Wd && isOp(x - 1, y + 1)) {
-            rimV(0, P, 0, 16);
+            rimV(0, facing(x - 1, y + 1, P), 0, 16);
         }
+    }
+
+    /** the palette of a rim piece that faces open tile (x, y): the room's own stone if that tile is room floor */
+    private Theme.Pal facing(int x, int y, Theme.Pal P) {
+        return L.owner[L.idx(x, y)] >= 0 ? PP : P;
     }
 
     private int fb(int q) {
@@ -244,14 +317,6 @@ final class TilePainter {
         }
     }
 
-    private static Theme.Pal brickPal(String[] wf, String wh, String wm, String ws) {
-        Theme.Pal b = new Theme.Pal();
-        b.wf = new int[]{Util.c(wf[0]), Util.c(wf[1]), Util.c(wf[2])};
-        b.wh = Util.c(wh);
-        b.wm = Util.c(wm);
-        b.ws = Util.c(ws);
-        return b;
-    }
 
     /** Per-level decoration on a wall face: vines (L2), barnacles (L3), purple drips (L4), glowing cracks (L5). Torch posts. */
     private void faceDeco(int x, int fy, int a0, int a1, Theme.Pal P, long h) {
@@ -432,6 +497,9 @@ final class TilePainter {
                 PR(6, 6, 4, 4, Util.mix(P.fl[0], L.th.light, .3));
                 PR(4, 4, 8, 1, P.fh);
             }
+        }
+        if (li == 2 && L.sand != null) {
+            sandPx(x, y);
         }
         int[] rg = r.rug;
         if (rg != null && x >= rg[0] && x <= rg[2] && y >= rg[1] && y <= rg[3]) {
@@ -627,13 +695,23 @@ final class TilePainter {
         if (li == 0) {
             PR(0, 0, 16, 16, "#07050a");
         } else if (li == 3) { // poison
-            PR(0, 0, 16, 16, "#5a1a90");
-            PR(2, 2, 12, 12, "#6e22aa");
+            // a pool of poison: bright violet, with paler slicks drifting on it and a darker band under the near rim
+            PR(0, 0, 16, 16, "#8426d6");
+            for (int i = 0; i < 2; i++) {
+                int c = 1 + (int) ((h >>> (i * 5)) % 10), d = 2 + (int) ((h >>> (i * 5 + 3)) % 11);
+                PR(c, d, 5, 1, "#9c40ea");
+                PR(c + 1, d + 1, 3, 1, "#b660fa");
+            }
             if (h % 3 == 0) {
-                PR(3 + (int) (h % 8), 4 + (int) ((h >>> 4) % 7), 3, 2, "#8a34c8");
+                int c = 3 + (int) (h % 8), d = 4 + (int) ((h >>> 4) % 7);
+                PR(c, d, 3, 1, "#c88cff");
+                PR(c - 1, d + 1, 1, 1, "#c88cff");
+                PR(c + 3, d + 1, 1, 1, "#c88cff");
+                PR(c, d + 2, 3, 1, "#a04cf0");
             }
             if (up) {
-                PR(0, 0, 16, 2, "#3a0e5e");
+                PR(0, 0, 16, 3, "#5a14a0");
+                PR(0, 3, 16, 1, "#7020c0");
             }
         } else { // lava
             PR(0, 0, 16, 16, "#c63a12");
@@ -643,7 +721,7 @@ final class TilePainter {
                 PR(c + 1, d + 1, 2, 1, "#ffb030");
             }
         }
-        String[] E = li == 0 ? null : li == 3 ? new String[]{"#3a2a44", "#241830"} : new String[]{"#3a1208", "#6a200c"};
+        String[] E = li == 0 ? null : li == 3 ? new String[]{"#3c2458", "#1a0e28"} : new String[]{"#3a1208", "#6a200c"};
         if (E != null) {
             if (up) {
                 PR(0, 0, 16, 1, E[1]);
@@ -660,6 +738,24 @@ final class TilePainter {
             if (rt) {
                 PR(14, 0, 1, 16, E[0]);
                 PR(15, 0, 1, 16, E[1]);
+            }
+            if (li == 3) { // the corners of a poison pool are rounded off
+                if (up && lf) {
+                    PR(0, 0, 3, 3, E[1]);
+                    PR(2, 2, 2, 2, E[0]);
+                }
+                if (up && rt) {
+                    PR(13, 0, 3, 3, E[1]);
+                    PR(12, 2, 2, 2, E[0]);
+                }
+                if (dn && lf) {
+                    PR(0, 13, 3, 3, E[1]);
+                    PR(2, 12, 2, 2, E[0]);
+                }
+                if (dn && rt) {
+                    PR(13, 13, 3, 3, E[1]);
+                    PR(12, 12, 2, 2, E[0]);
+                }
             }
         }
     }
@@ -832,187 +928,8 @@ final class TilePainter {
 
     // ---------------------------------------------------------------- mid-room obstacles
 
-    private int shelfF3(int x, int y) {
-        return isOp(x, y - 1) ? 5 : L.inner(x, y - 1) ? 1 : 3;
-    }
-
+    /** Mid-room cover is drawn as one object per group of tiles (Clusters); the tile itself only gets the dark ground under it. */
     private void inner(int x, int y, long h) {
-        boolean S = isOp(x, y + 1), N = isOp(x, y - 1), E = isOp(x + 1, y), Wd = isOp(x - 1, y);
-        int fr = S ? (N ? 6 : 0) : 16;
-        if (li == 3 && L.sol.contains(L.idx(x, y))) { // amethyst monolith or shelf + cauldron, drawn per cluster
-            PR(0, 0, 16, 16, "#120c18");
-            return;
-        }
-        if (li != 3) { // drawn per cluster (Clusters)
-            PR(0, 0, 16, 16, new String[]{"#2a180a", "#0e1810", "#06121a", "", "#1a0e0c"}[li]);
-            return;
-        }
-        if (li == 0) { // wooden wall
-            String top = "#6a4626", seam = "#3e2614", grain = "#7a5230", hi = "#9a6a3a", f1 = "#5a381c", f2 = "#4e3018", fseam = "#2a180a", band = "#3a3a40", riv = "#8a8a90", out = "#1a0e06";
-            PR(0, 0, 16, fr, top);
-            for (int r = 3; r < fr; r += 4) {
-                PR(0, r, 16, 1, seam);
-            }
-            if (h % 2 == 0) {
-                PR(3 + (int) (h % 9), 1, 4, 1, grain);
-            }
-            if (N) {
-                PR(0, 0, 16, 1, hi);
-            }
-            if (S) {
-                for (int c = 0; c < 16; c += 4) {
-                    PR(c, fr, 4, 16 - fr, (((c >> 2) + x) % 2) == 1 ? f1 : f2);
-                    PR(c, fr, 1, 16 - fr, fseam);
-                }
-                PR(0, fr, 16, 1, hi);
-                int b1 = fr + 3;
-                if (b1 < 15) {
-                    PR(0, b1, 16, 1, band);
-                    PR(3, b1, 1, 1, riv);
-                    PR(11, b1, 1, 1, riv);
-                }
-                PR(0, 15, 16, 1, out);
-            }
-            if (E) {
-                PR(15, 0, 1, 16, out);
-            }
-            if (Wd) {
-                PR(0, 0, 1, 16, Util.mix(Util.c(hi), 0xFF000000, .2));
-            }
-        } else if (li == 1) { // mossy stone with grass
-            String[] s = {"#6a7668", "#5e6a5c", "#727e70"};
-            String hi = "#8c9888", dk = "#3a443a", out = "#0e140c";
-            String[] m = {"#4e8232", "#6aa23e", "#3a6a26"};
-            for (int i = 0; i < 4; i++) {
-                for (int j = 0; j < 3; j++) {
-                    int ax = i * 4 + ((j & 1) == 1 ? 2 : 0) - 2, ay = j * 6;
-                    long hb = H2(x * 5 + i, y * 3 + j);
-                    PR(Math.max(0, ax), ay, Math.min(4, 16 - Math.max(0, ax)), 5, s[(int) (hb % 3)]);
-                    PR(Math.max(0, ax), ay + 5, 4, 1, dk);
-                    if (ax >= 0) {
-                        PR(ax, ay, 1, 5, dk);
-                    }
-                    PR(Math.max(0, ax + 1), ay, 2, 1, hi);
-                }
-            }
-            if (S) {
-                PR(0, fr, 16, 16 - fr, s[1]);
-                bricks(fr, 16, brickPal(s, hi, dk, "#4a564a"));
-                for (int c = 0; c < 16; c++) {
-                    int l = (int) (H2(x * 16 + c, y) % 5);
-                    for (int r = 0; r < l; r++) {
-                        PR(c, fr + r, 1, 1, r == l - 1 ? "#3a6a26" : m[(c + r) % 2]);
-                    }
-                }
-                PR(0, 15, 16, 1, out);
-            }
-            int mt = S && !N ? 16 : fr;
-            for (int c = 0; c < 16; c++) {
-                int l = 2 + (int) (H2(c + x * 16, y * 9) % 4);
-                for (int r = 0; r < Math.min(l, mt); r++) {
-                    PR(c, r, 1, 1, m[(c * 3 + r + y) % 3]);
-                }
-            }
-            if (h % 2 == 0) {
-                for (int r = 0; r < Math.min(fr, 16); r += 3) {
-                    int c = (int) ((h >>> r) % 14);
-                    PR(c, r, 2, 1, m[1]);
-                }
-            }
-            if (N) { // grass tufts on top
-                int c = 3 + (int) (h % 9);
-                for (int k = 0; k < 4; k++) {
-                    PR(c + k * 2 - 2, -1 - (k % 2), 1, 2 + (k % 2), k % 2 == 1 ? "#7ab84a" : "#4e8232");
-                }
-            }
-            if (E) {
-                PR(15, 0, 1, 16, out);
-            }
-            if (Wd) {
-                PR(0, 0, 1, 16, out);
-            }
-        } else if (li == 2) { // seaweed bed (the tall blades are drawn live)
-            PR(0, 0, 16, 16, "#173a3e");
-            for (int i = 0; i < 5; i++) {
-                long hb = H2(x * 7 + i, y);
-                PR((int) (hb % 14), (int) ((hb >>> 4) % 14), 3, 2, i % 2 == 1 ? "#2a4a50" : "#0e2428");
-            }
-            if (h % 3 == 0) {
-                PR(4 + (int) (h % 6), 12, 4, 2, "#5a6a5a");
-            }
-            if (S) {
-                PR(0, 15, 16, 1, "#08181c");
-            }
-        } else if (li == 3) { // bookshelf: every block shows a shelf front full of books
-            String top = "#4a2e18", plank = "#5a3a20", hi = "#7a5030", frame = "#3a2212", back = "#1e120a", board = "#7a5030", out = "#0e0804";
-            int f3 = shelfF3(x, y);
-            PR(0, 0, 16, f3, top);
-            PR(0, 2, 16, 1, plank);
-            if (N) {
-                PR(0, 0, 16, 1, hi);
-            }
-            PR(0, f3, 16, 16 - f3, back);
-            PR(0, f3, 16, 1, board);
-            int mid = f3 + (16 - f3) / 2;
-            PR(0, mid, 16, 1, board);
-            PR(0, mid + 1, 16, 1, frame);
-            PR(0, 15, 16, 1, frame);
-            PR(15, f3, 1, 16 - f3, frame);
-            PR(0, f3, 1, 16 - f3, frame);
-            int k = L.idx(x, y);
-            for (int row = 0; row < 2; row++) {
-                int a = row == 1 ? mid + 2 : f3 + 1, b = row == 1 ? 15 : mid, c = 1, i = 0;
-                while (c < 15) {
-                    long hb = H2(k * 9 + i, a + row * 31);
-                    int bw = 2 + (int) (hb & 1);
-                    if (c + bw > 15) {
-                        bw = 15 - c;
-                    }
-                    int bh = Math.max(2, b - a - (int) ((hb >>> 2) % 2));
-                    int col = Util.c(BOOKC[(int) ((hb >>> 4) % 7)]);
-                    PR(c, b - bh, bw, bh, col);
-                    PR(c, b - bh, 1, bh, Util.mix(col, 0xFFFFFFFF, .25));
-                    if (bh > 3) {
-                        PR(c, b - bh + 1, bw, 1, "#e0c070");
-                    }
-                    c += bw;
-                    i++;
-                }
-            }
-            if (S) {
-                PR(0, 15, 16, 1, out);
-            }
-            if (E) {
-                PR(15, 0, 1, f3, out);
-            }
-            if (Wd) {
-                PR(0, 0, 1, f3, hi);
-            }
-        } else { // dark stone with lava channels (the flowing lava is drawn live)
-            String[] s = {"#4e3e3a", "#584642", "#463632"};
-            String hi = "#6e5a52", m = "#221816", dk = "#2e2220", out = "#0c0606";
-            PR(0, 0, 16, fr, s[1]);
-            for (int r = 0; r < fr; r += 5) {
-                int o = (((r / 5) + y) & 1) == 1 ? 4 : 0;
-                PR(0, r, 16, 1, m);
-                for (int c = o; c < 16; c += 8) {
-                    PR(c, r, 1, 5, m);
-                }
-                PR(o + 1, r + 1, 3, 1, hi);
-            }
-            if (S) {
-                bricks(fr, 16, brickPal(s, hi, m, dk));
-                PR(0, 15, 16, 1, out);
-            }
-            if (h % 3 != 2) {
-                PR(3 + (int) (h % 9), 0, 2, 16, "#2a0e08");
-            }
-            if (E) {
-                PR(15, 0, 1, 16, out);
-            }
-            if (Wd) {
-                PR(0, 0, 1, 16, hi);
-            }
-        }
+        PR(0, 0, 16, 16, new String[]{"#2a180a", "#0e1810", "#06121a", "#120c18", "#1a0e0c"}[li]);
     }
 }

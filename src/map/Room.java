@@ -55,7 +55,7 @@ public final class Room {
         return h;
     }
 
-    /** "safe" (lobby), "idle", "combat" (all exits locked), or "cleared". */
+    /** "safe" (lobby), "idle" (not entered yet), "combat" (the player is fighting there; doors sealed) or "cleared". */
     public String getState() {
         return state;
     }
@@ -64,10 +64,12 @@ public final class Room {
         return "cleared".equals(state);
     }
 
-    /** All entrances stay sealed until this room's monsters and boss phases are defeated. */
+    /** Combat rooms seal their entrances until their monsters and boss phases are cleared. */
     public boolean isLocked() {
-        return isCombatRoom() && "combat".equals(state);
+        return "combat".equals(state);
     }
+
+    public int getPhase() { return phase; }
 
     public boolean isSeen() {
         return seen;

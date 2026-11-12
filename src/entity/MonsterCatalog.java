@@ -6,6 +6,14 @@ import java.util.List;
 
 /** Monsters available for the in-game test selector. */
 public final class MonsterCatalog {
+    private static final int[][] LEVEL_POOLS = {
+            {19, 20, 5, 11},       // Halloween tomb: skeletons, slimes, goblins, guards
+            {5, 20, 6, 10, 12},    // Jungle castle: goblins, slimes, golems, kitsune, minotaurs
+            {4, 15, 25, 2, 18},    // Underwater: fliers, giant worms, centipedes, ranged threats
+            {3, 13, 18, 1, 22},    // Witch dungeon: dark casters, necromancers, shards, death bringers
+            {16, 17, 9, 22, 7}     // Volcano heart: oni, orcs, tengu, gollux
+    };
+    private static final int[] LEVEL_BOSSES = {12, 0, 15, 1, 8};
     private static final List<Entry> ENTRIES = List.of(
             new Entry("Big Minotaur", BigMinotaur::new, 190, 160, 0),
             new Entry("Bringer of Death", BringerOfDeath::new, 190, 160, 0),
@@ -54,6 +62,25 @@ public final class MonsterCatalog {
         if (entry.combatHitRadius > 0) {
             monster.setCombatHitRadius(entry.combatHitRadius);
         }
+        return monster;
+    }
+
+    public static Monster createEncounter(int level, boolean boss, int phase,
+                                          GamePanel game, Player player, int x, int y) {
+        int stage = Math.max(0, Math.min(4, level));
+        int index;
+        if (boss) {
+            if (stage == 4) {
+                index = switch (phase) { case 0 -> 9; case 1 -> 22; default -> 8; };
+            } else {
+                index = LEVEL_BOSSES[stage];
+            }
+        } else {
+            int[] pool = LEVEL_POOLS[stage];
+            index = pool[(int) (Math.random() * pool.length)];
+        }
+        Monster monster = create(index, game, player, x, y);
+        monster.scaleForEncounter(stage, boss, phase);
         return monster;
     }
 

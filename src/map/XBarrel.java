@@ -424,6 +424,38 @@ final class XBarrel {
         });
     }
 
+    // --- the lid tells what is inside (see BarrelFx.variant)
+    static BufferedImage sprXPump(int f) {
+        return spr("xpump" + f, () -> rows(new String[]{"....g....", "...gg....", ".oOOOOOo.", "oOYOOOYOo", "oOOOYOOOo", "oYOYOYOYo", "oOYOYOYOo", ".oOOOOOo."},
+                pal("o", "#b8520e", "O", "#e8781e", "Y", f == 1 ? "#fffbd0" : "#ffc030", "g", "#4a7a2a"), "#2a1206"));
+    }
+
+    static BufferedImage sprXCoil() {
+        return spr("xcoil", () -> rows(new String[]{"..t......t..", ".tGgGG.GGgGt", "..GddGGGddG.", "tgG.dGGd.Ggt", "..GGgGGgGG..", ".t.dGGGGd.t.", "....r..r...."},
+                pal("G", "#3e7a2a", "g", "#6ab048", "d", "#2e5a24", "t", "#e8f0c0", "r", "#d8303c"), "#0a1406"));
+    }
+
+    static BufferedImage sprXPod(int f) {
+        return spr("xpod" + f, () -> rows(f == 1 ? new String[]{"...yy...", "..gLLg..", ".gLwLLg.", "gGLLLLGg", "gGLLLLGg", ".gGLLGg.", "..gGGg..", "...dd..."}
+                : new String[]{"........", "...yy...", "..gLLg..", ".gLwLGg.", ".gGLLGg.", ".gGLLGg.", "..gGGg..", "...dd..."},
+                pal("g", "#2e7a22", "G", "#4aa832", "L", "#9aee4a", "w", "#f0ffc0", "y", "#e8ff6a", "d", "#1e4a1a"), "#0a1406"));
+    }
+
+    static BufferedImage sprXTent() {
+        return spr("xtent", () -> rows(new String[]{"...pp...", "..pPPp..", "..sPPp..", ".pPPp...", ".sPp....", ".pPPp...", "..sPPp..", "..pPPPp.", "..sPPPp."},
+                pal("p", "#7a2f8e", "P", "#a04cb4", "s", "#f4c4e4"), "#1a0822"));
+    }
+
+    static BufferedImage sprXFork(int f) {
+        return spr("xfork" + f, () -> rows(new String[]{f == 1 ? "w..w..w" : "t..t..t", "t..t..t", "t..t..t", "ttttttt", ".gGGGg.", "...G...", "...g...", "...G...", "...g..."},
+                pal("t", "#8ae0e8", "w", "#ffffff", "g", "#b8902c", "G", "#f0c850"), "#06141c"));
+    }
+
+    static BufferedImage sprXCrys() {
+        return spr("xcrys", () -> rows(new String[]{"...h...", "..hPp..", "..hPp.h", "h.hPpdP", "PhPPpdp", "pPPPpd.", ".pPpd.."},
+                pal("h", "#f0d0ff", "P", "#b060ff", "p", "#8a3fc7", "d", "#4a1a78"), "#12081e"));
+    }
+
     private static final int SHADOW = Util.a("#000000", .32);
 
     void drawXBarrel(MapRenderer M, Prop p, double x, double y, double t) {
@@ -438,10 +470,15 @@ final class XBarrel {
         if (li == 4) {
             M.dS(sprXBVein((int) Math.floor(t * 3 + w) % 3), x, y + 12, .5, 1, .55 + .45 * (.5 + .5 * Math.sin(t * 3.1 + w)), false);
         }
+        int kind = BarrelFx.variant(li, p);
         if (li == 0) { // bat on the lid: mostly still, a wing twitch now and then, blinks; faint embers rising from the seams
             double tt = (t + w * 2.3) % 4.2;
             int f = (tt < .3 || (tt > .5 && tt < .7)) ? 1 : ((t * .7 + w) % 3 < .12 ? 2 : 0);
-            M.dS(sprXBat(f), x, y - 19, .5, 1, 1, false);
+            if (kind == BarrelFx.PUMPKIN) { // a little jack-o'-lantern instead: its face flickers
+                M.dS(sprXPump(Math.sin(t * 7 + w) + Math.sin(t * 17 + w * 2) > 1.1 ? 1 : 0), x, y - 17, .5, 1, 1, false);
+            } else {
+                M.dS(sprXBat(f), x, y - 19, .5, 1, 1, false);
+            }
             for (int i = 0; i < 2; i++) {
                 double per = 1.7, u = ((t + w * 1.3 + i * .85) / per) % 1;
                 long cyc = (long) Math.floor((t + w * 1.3 + i * .85) / per);
@@ -458,7 +495,13 @@ final class XBarrel {
         if (li == 1) { // Venus flytrap in a mossy pot: jaw slightly open, snaps now and then; spores and fireflies
             double tt = (t + w * 3) % 3.6;
             int o = tt < .25 ? 2 : tt < .45 ? 0 : 1;
-            M.dS(sprXTrap(o), x - 1, y - 18, .5, 1, 1, false);
+            if (kind == BarrelFx.VINES) { // a coil of thorny creeper, twitching now and then
+                M.dS(sprXCoil(), x + (tt < .2 ? PXS : 0), y - 17, .5, 1, 1, false);
+            } else if (kind == BarrelFx.BLAST) { // the plain one: a swollen green spore pod, throbbing, about to burst
+                M.dS(sprXPod(Math.sin(t * 5 + w) > .35 ? 1 : 0), x, y - 17 - (Math.sin(t * 5 + w) > .35 ? PXS : 0), .5, 1, 1, false);
+            } else {
+                M.dS(sprXTrap(o), x - 1, y - 18, .5, 1, 1, false);
+            }
             for (int i = 0; i < 2; i++) {
                 double u = ((t * .45 + w + i * .5)) % 1;
                 M.bA(u < .75 ? 1 : .45);
@@ -480,9 +523,15 @@ final class XBarrel {
         if (li == 2) { // iridescent clam on the rusty lid: opens a crack now and then; droplets glisten; bubbles rise
             double tt = (t + w * 2) % 5.2;
             int o = tt < .7 ? 1 : 0;
-            M.dS(sprXClam(o), x, y - 17, .5, 1, 1, false);
+            if (kind == BarrelFx.KRAKEN) { // the tip of an arm feels its way out from under the lid
+                M.dS(sprXTent(), x + 1, y - 16 + (tt < .7 ? PXS : 0), .5, 1, 1, Math.sin(t * 2.2 + w) > 0);
+            } else if (kind == BarrelFx.TRIDENT) { // a small trident stuck in the lid, glinting
+                M.dS(sprXFork(tt < .25 ? 1 : 0), x, y - 15, .5, 1, 1, false);
+            } else {
+                M.dS(sprXClam(o), x, y - 17, .5, 1, 1, false);
+            }
             int gi = (int) Math.floor(t * 1.6 + w) % 5;
-            if (gi < 3) {
+            if (gi < 3 && kind == BarrelFx.BLAST) {
                 int[][] gs = {{-5, -26}, {3, -25}, {-1, -28}};
                 M.bR(x + gs[gi][0], y + gs[gi][1], 1, 1, "#ffffff");
             }
@@ -503,7 +552,16 @@ final class XBarrel {
             return;
         }
         if (li == 3) { // bubbling vial on the wax-sealed lid; purple and green vapor wisps
-            M.dS(sprXVial((int) Math.floor(t * 5 + w) % 3), x - 4, y - 17, .5, 1, 1, false);
+            if (kind == BarrelFx.POTIONS) { // three bottles side by side
+                for (int i = 0; i < 3; i++) {
+                    M.dS(sprXVial((int) Math.floor(t * 5 + w + i * 1.3) % 3), x - 10 + i * 9, y - 17 - (i == 1 ? PXS : 0), .5, 1, 1, false);
+                }
+            } else { // a shard of amethyst
+                M.dS(sprXCrys(), x - 1, y - 17, .5, 1, 1, false);
+                if ((int) Math.floor(t * 3 + w) % 4 == 0) {
+                    M.bR(x - 4, y - 30, 1, 1, "#ffffff");
+                }
+            }
             for (int i = 0; i < 4; i++) {
                 double u = ((t * .4 + w + i * .25)) % 1;
                 double vx = (i < 2 ? x - 4 : x + ((i & 1) != 0 ? -9 : 8)) + Math.sin(u * 7 + i) * 3, vy = (i < 2 ? y - 36 : y - 12) - u * 18;
@@ -543,8 +601,13 @@ final class XBarrel {
     /** light from barrels (eyes, spores, runes, vial, lava) */
     void xbGlow(Prop p, MapRenderer.GlowFn glow, double t) {
         double w = p.wob;
+        int kind = BarrelFx.variant(li, p);
         if (li == 0) {
-            glow.at(p.x, p.y - 30, 9, 0xFF3030, .35);
+            if (kind == BarrelFx.PUMPKIN) {
+                glow.at(p.x, p.y - 26, 15, 0xFF9A30, .3 + .1 * Math.sin(t * 7 + w));
+            } else {
+                glow.at(p.x, p.y - 30, 9, 0xFF3030, .35);
+            }
         }
         if (li == 1) {
             glow.at(p.x - 1, p.y - 32, 18, 0xC8FF6A, .14 + .06 * Math.sin(t * 2 + w));
@@ -554,7 +617,11 @@ final class XBarrel {
         }
         if (li == 3) {
             glow.at(p.x, p.y - 6, 26, 0xB060FF, .08 + .14 * (.5 + .5 * Math.sin(t * 2.4 + w)));
-            glow.at(p.x - 4, p.y - 26, 12, 0x5AFF6A, .25);
+            if (kind == BarrelFx.POTIONS) {
+                glow.at(p.x - 1, p.y - 26, 18, 0x5AFF6A, .28);
+            } else {
+                glow.at(p.x - 1, p.y - 26, 13, 0xD08AFF, .3);
+            }
         }
         if (li == 4) {
             glow.at(p.x, p.y - 4, 30, 0xFF7A2E, .18 + .12 * Math.sin(t * 4 + w));
@@ -586,7 +653,8 @@ final class XBarrel {
     }
 
     static final class Boom {
-        double x, y, t, life = 2.7;
+        /** sc: size (1 = a TNT barrel, smaller for a cannonball) */
+        double x, y, t, life = 3.4, sc = 1;
         int st, sd;
         final List<Q> ps = new ArrayList<>();
         final List<Puff> pf = new ArrayList<>();
@@ -627,25 +695,7 @@ final class XBarrel {
         f.y = y;
         f.st = st;
         String[] C = XBP[st];
-        int nP = st == 3 ? 10 : 8;
-        for (int i = 0; i < nP; i++) {
-            double a = i / (double) nP * 6.283 + rnd(-.4, .4), d = rnd(4, 16);
-            Puff q = new Puff();
-            q.x = Math.cos(a) * d;
-            q.y = Math.sin(a) * d * .7 - 8;
-            q.vx = Math.cos(a) * rnd(14, 30);
-            q.vy = Math.sin(a) * rnd(8, 18) - rnd(10, 26) * (st == 4 ? 2.2 : st == 3 ? 1.4 : st == 2 ? .5 : 1);
-            q.r0 = rnd(6, 9);
-            q.r1 = rnd(14, 22) * (st == 4 ? 1.15 : 1);
-            q.t0 = rnd(.08, .2);
-            q.life = rnd(.7, 1.2) * (st == 3 || st == 4 ? 1.3 : 1);
-            q.c = C[5 + 1 + (i % 2)];
-            q.sd = (int) (Math.random() * 1e4);
-            f.pf.add(q);
-        }
-        for (int i = 0; i < 6; i++) {
-            f.lb.add(new double[]{i / 6.0 * 6.283 + rnd(-.4, .4), rnd(.35, .55), rnd(.5, .7)});
-        }
+        puffs(f, st == 3 ? 14 : 12, 1);
         if (st == 0) {
             rad(f, 10, 80, 160, (q, i) -> {
                 q.ty = "bat";
@@ -807,6 +857,7 @@ final class XBarrel {
                 f.ps.add(q);
             }
         }
+        generic(f, 1);
         f.sd = (int) (Math.random() * 1e6);
         booms.add(f);
         Scar s = new Scar();
@@ -821,9 +872,157 @@ final class XBarrel {
         }
     }
 
+    /** the smoke that rolls out and rises after the blast, and the lumps of the fireball */
+    private void puffs(Boom f, int nP, double k) {
+        String[] C = XBP[f.st];
+        int st = f.st;
+        for (int i = 0; i < nP; i++) {
+            double a = i / (double) nP * 6.283 + rnd(-.4, .4), d = rnd(4, 18) * k;
+            Puff q = new Puff();
+            q.x = Math.cos(a) * d;
+            q.y = Math.sin(a) * d * .7 - 8 * k;
+            q.vx = Math.cos(a) * rnd(16, 38) * k;
+            q.vy = Math.sin(a) * rnd(8, 20) * k - rnd(14, 34) * (st == 4 ? 2 : st == 3 ? 1.4 : st == 2 ? .6 : 1.1);
+            q.r0 = rnd(6, 10) * k;
+            q.r1 = rnd(18, 30) * k * (st == 4 ? 1.15 : 1);
+            q.t0 = rnd(.06, .26);
+            q.life = rnd(1, 1.7) * (st == 3 || st == 4 ? 1.3 : 1);
+            q.c = C[5 + 1 + (i % 2)];
+            q.sd = (int) (Math.random() * 1e4);
+            f.pf.add(q);
+        }
+        for (int i = 0; i < 9; i++) {
+            f.lb.add(new double[]{i / 9.0 * 6.283 + rnd(-.35, .35), rnd(.35, .62), rnd(.45, .72)});
+        }
+    }
+
+    /**
+     * What every blast gets on top of its level's own bits: smaller fireballs flung out of the main one, lumps of debris
+     * that fly high, trail and bounce, white-hot sparks with streaks, embers that hang in the air afterwards and a ring of
+     * dust that rolls over the floor.
+     */
+    private void generic(Boom f, double k) {
+        String[] C = XBP[f.st];
+        int np = (int) Math.round(7 * k + 1);
+        for (int i = 0; i < np; i++) {
+            double a = i / (double) np * 6.283 + rnd(-.3, .3), v = rnd(210, 340) * k;
+            Q q = new Q();
+            q.ty = "petal";
+            q.vx = Math.cos(a) * v;
+            q.vy = Math.sin(a) * v * .7 - 20 * k;
+            q.y = -8 * k;
+            q.life = rnd(.3, .5);
+            q.r = rnd(9, 15) * (.45 + .55 * k);
+            q.sd = (int) (Math.random() * 1e4);
+            f.ps.add(q);
+        }
+        String[] dc = {C[4], "#2a1e14", "#3a2c20", C[3]};
+        int nc = (int) Math.round(14 * k + 2);
+        for (int i = 0; i < nc; i++) {
+            double a = Math.random() * 6.283, v = rnd(60, 230) * k;
+            Q q = new Q();
+            q.ty = "chunk";
+            q.vx = Math.cos(a) * v;
+            q.vy = Math.sin(a) * v * .75;
+            q.g = 560;
+            q.z = 8 * k;
+            q.vz = rnd(130, 320) * Math.sqrt(k);
+            q.life = rnd(1.4, 2.2);
+            q.c = dc[i % dc.length];
+            q.s = Math.random() < .35 ? 2 : 1;
+            f.ps.add(q);
+        }
+        int ns = (int) Math.round(28 * k + 4);
+        for (int i = 0; i < ns; i++) {
+            double a = Math.random() * 6.283, v = rnd(180, 480) * k;
+            Q q = new Q();
+            q.ty = "hspark";
+            q.vx = Math.cos(a) * v;
+            q.vy = Math.sin(a) * v * .72;
+            q.g = 420;
+            q.z = rnd(4, 16) * k;
+            q.vz = rnd(40, 240) * Math.sqrt(k);
+            q.life = rnd(.35, .85);
+            f.ps.add(q);
+        }
+        int ne = (int) Math.round(12 * k + 2);
+        for (int i = 0; i < ne; i++) {
+            Q q = new Q();
+            q.ty = "emb2";
+            q.x = rnd(-18, 18) * k;
+            q.y = rnd(-28, 0) * k;
+            q.vx = rnd(-26, 26);
+            q.vy = rnd(-60, -18);
+            q.life = rnd(1.8, 3);
+            q.t = -rnd(.05, .4);
+            f.ps.add(q);
+        }
+        Q d = new Q();
+        d.ty = "dring";
+        d.y = 0;
+        d.life = .7;
+        d.s = k;
+        f.ps.add(d);
+    }
+
+    /**
+     * A small pop in the colours of level st (0..4), sc of a barrel blast in size: a special barrel bursting open,
+     * a pumpkin going off, the trident hitting the floor.
+     */
+    void boomMini(double x, double y, double time, int st, double sc, boolean scar) {
+        Boom f = new Boom();
+        f.x = x;
+        f.y = y;
+        f.st = st;
+        f.sc = sc;
+        f.life = 2.6;
+        puffs(f, 6, sc + .1);
+        generic(f, sc);
+        f.sd = (int) (Math.random() * 1e6);
+        booms.add(f);
+        if (!scar) {
+            return;
+        }
+        Scar s = new Scar();
+        s.x = x;
+        s.y = y;
+        s.st = st;
+        s.v = f.sd % 3;
+        s.t0 = time;
+        scars.add(s);
+        if (scars.size() > 40) {
+            scars.remove(0);
+        }
+    }
+
+    /** a cannonball going off: a smaller fire-and-smoke blast with debris, sparks and a scorch mark */
+    void boomSmall(double x, double y, double time) {
+        Boom f = new Boom();
+        f.x = x;
+        f.y = y;
+        f.st = 0;
+        f.sc = .6;
+        f.life = 2.8;
+        puffs(f, 8, .7);
+        generic(f, .6);
+        f.sd = (int) (Math.random() * 1e6);
+        booms.add(f);
+        Scar s = new Scar();
+        s.x = x;
+        s.y = y;
+        s.st = 0;
+        s.v = f.sd % 3;
+        s.t0 = time;
+        scars.add(s);
+        if (scars.size() > 40) {
+            scars.remove(0);
+        }
+    }
+
     void update(double dt) {
         for (Boom f : booms) {
             f.t += dt;
+            List<Q> add = null;
             for (Q q : f.ps) {
                 q.t += dt;
                 if (q.t < 0 || "gas".equals(q.ty)) {
@@ -837,6 +1036,18 @@ final class XBarrel {
                     if (q.z <= 0) {
                         q.z = 0;
                         if (q.vz < -60 && !q.bn) {
+                            if ("chunk".equals(q.ty) && q.vz < -150) { // a puff of dust where a lump lands
+                                Q u = new Q();
+                                u.ty = "cdust";
+                                u.x = q.x;
+                                u.y = q.y;
+                                u.life = .45;
+                                u.sd = (int) (Math.random() * 1e4);
+                                if (add == null) {
+                                    add = new ArrayList<>();
+                                }
+                                add.add(u);
+                            }
                             q.vz = -q.vz * .35;
                             q.bn = true;
                         } else {
@@ -847,7 +1058,8 @@ final class XBarrel {
                     }
                 }
                 String ty = q.ty;
-                double dr = (ty.equals("spark") || ty.equals("streak")) ? .9 : (ty.equals("spore") || ty.equals("bub") || ty.equals("ash") || ty.equals("twk") || ty.equals("rune")) ? .95 : .985;
+                double dr = (ty.equals("spark") || ty.equals("streak")) ? .9 : ty.equals("petal") ? .88 : ty.equals("hspark") ? .975
+                        : (ty.equals("spore") || ty.equals("bub") || ty.equals("ash") || ty.equals("twk") || ty.equals("rune") || ty.equals("emb2")) ? .95 : .985;
                 double k = Math.pow(dr, dt * 60);
                 q.vx *= k;
                 q.vy *= k;
@@ -866,6 +1078,13 @@ final class XBarrel {
                 if (ty.equals("rune")) {
                     q.vy -= 18 * dt;
                 }
+                if (ty.equals("emb2")) {
+                    q.vy -= 14 * dt;
+                    q.vx += Math.sin(q.t * 3 + q.ph) * 30 * dt;
+                }
+            }
+            if (add != null) {
+                f.ps.addAll(add);
             }
         }
         booms.removeIf(f -> f.t > f.life);
@@ -920,8 +1139,9 @@ final class XBarrel {
             M.xDisc(px - r * .25, py - r * .3, r * .5, .8, Util.c(C[5]), q.sd + 1);
         }
         // the blast itself: a lumpy ball that cools from the inside out
+        double SC = f.sc;
         if (t < .55) {
-            double g = Math.min(1, t / .12), Rm = st == 4 ? 36 : st == 2 ? 30 : 32, r = t < .12 ? Rm * ez(g) : Rm * (1 - (t - .12) / .43 * .5), cy = Y - 8 - t * 16, sp = 1 + t * 1.4;
+            double g = Math.min(1, t / .12), Rm = (st == 4 ? 36 : st == 2 ? 30 : 32) * 1.32 * SC, r = t < .12 ? Rm * ez(g) : Rm * (1 - (t - .12) / .43 * .5), cy = Y - 8 * SC - t * 22 * SC, sp = 1 + t * 1.6;
             Object[][] LY = {{C[4], 1.12, .52}, {C[3], 1.0, .5}, {C[2], .74, .42}, {C[1], .5, .3}, {C[0], .3, .17}};
             for (int l2 = 0; l2 < LY.length; l2++) {
                 String c = (String) LY[l2][0];
@@ -936,15 +1156,19 @@ final class XBarrel {
                     M.xDisc(X + Math.cos(l[0]) * l[1] * r * sp, cy + Math.sin(l[0]) * l[1] * r * .75 * sp, rr * l[2], .82, Util.c(c), f.sd + l2 * 7 + (int) (l[0] * 10));
                 }
             }
-            if (t < .05) {
+            if (t < .06) {
                 M.bA(1);
-                M.xDisc(X, Y - 8, Rm * (.4 + t / .05 * .6), .82, Util.c(C[0]), f.sd + 99);
+                M.xDisc(X, Y - 8 * SC, Rm * (.45 + t / .06 * .65), .82, Util.c(C[0]), f.sd + 99);
             }
         }
-        // shock ring(s)
+        // shock rings: a fast bright one and a slower, fainter one behind it
         if (t < .32) {
             M.bA(t < .16 ? 1 : .6);
-            xRing(M, X, Y, 14 + 70 * ez(t / .32), .75, C[8], f.sd, 3);
+            xRing(M, X, Y, (16 + 104 * ez(t / .32)) * SC, .75, C[8], f.sd, 3);
+        }
+        if (t > .05 && t < .5) {
+            M.bA(t < .3 ? .55 : .3);
+            xRing(M, X, Y, (10 + 80 * ez((t - .05) / .45)) * SC, .75, C[1], f.sd + 11, 2);
         }
         if (st == 2 && t > .08 && t < .42) {
             M.bA(.85);
@@ -1104,6 +1328,58 @@ final class XBarrel {
                     M.bR(px, py, 2, 2, "#120c10");
                     M.bR(px + PXS, py, 1, 1, q.z > 0 || u < .5 ? "#ff4a1e" : "#5a1a10");
                     break;
+                case "petal": { // a smaller fireball flung out of the main one
+                    double e = ez(Math.min(1, u * 1.7)), rr = q.r * (.4 + .6 * e) * (1 - u * .4);
+                    M.bA(u < .6 ? 1 : u < .8 ? .7 : .4);
+                    M.xDisc(px, py, rr, .82, Util.c(u < .3 ? C[2] : u < .65 ? C[3] : C[4]), q.sd);
+                    if (u < .55) {
+                        M.xDisc(px - rr * .15, py - rr * .2, rr * .55, .82, Util.c(u < .22 ? C[0] : C[1]), q.sd + 3);
+                    }
+                    break;
+                }
+                case "chunk": { // debris: flies high with a streak, bounces, then lies still and fades
+                    double svx = q.vx, svy = q.vy - q.vz;
+                    if (q.z > 1) {
+                        M.hRa(X + q.x - 1, Y + q.y, 2, 1, "#000000", .3);
+                        M.hLine(px - svx * .03, py - svy * .03, px, py, 1.2, C[u < .2 ? 1 : 3], .55);
+                    }
+                    M.bR(px, py, q.s, q.s, q.c);
+                    if (q.s > 1) {
+                        M.bR(px, py, 1, 1, C[2]);
+                    }
+                    break;
+                }
+                case "hspark": { // a white-hot spark with a streak that cools as it flies
+                    double svx = q.vx, svy = q.vy - q.vz, fd = u < .7 ? 1 : (1 - u) / .3;
+                    M.bA(1);
+                    M.hLine(px - svx * .035, py - svy * .035, px, py, 1.2, u < .3 ? C[1] : C[2], .8 * fd);
+                    M.hRa(px - 1, py - 1, 2, 2, u < .25 ? "#ffffff" : C[0], fd);
+                    break;
+                }
+                case "emb2": { // an ember that hangs in the air and flickers out
+                    double fl = .55 + .45 * Math.sin(q.t * 17 + q.ph * 5);
+                    M.bA(Math.max(0, Math.min(1, fl * (u < .7 ? 1 : (1 - u) / .3))));
+                    M.hRa(px - 1, py - 1, 2, 2, u < .4 ? C[1] : C[2], 1);
+                    break;
+                }
+                case "dring": { // a ring of dust rolling over the floor
+                    double r = (20 + 120 * ez(u)) * q.s, al = (1 - u) * .5;
+                    M.bA(1);
+                    int n = 64;
+                    for (int i = 0; i < n; i++) {
+                        double an = i / (double) n * 6.283 + f.sd;
+                        if (Clusters.H2(i, f.sd) % 4 == 0) {
+                            continue;
+                        }
+                        M.hRa(X + Math.cos(an) * r - 1, Y + Math.sin(an) * r * .72 - 1, 3, 2, i % 3 == 0 ? C[5] : "#9a8a78", al);
+                    }
+                    break;
+                }
+                case "cdust": {
+                    M.bA(u < .5 ? .7 : .35);
+                    M.xDisc(px, py - 2, 2 + 5 * ez(u), .7, Util.c("#6a5e52"), q.sd);
+                    break;
+                }
                 default:
                     break;
             }
@@ -1113,8 +1389,30 @@ final class XBarrel {
 
     void boomGlows(MapRenderer.GlowFn glow) {
         for (Boom f : booms) {
-            if (f.t < .8) {
-                glow.at(f.x, f.y - 10, 130, Util.c(XBP[f.st][9]) & 0xFFFFFF, .7 * (1 - f.t / .8));
+            int gc = Util.c(XBP[f.st][9]) & 0xFFFFFF;
+            if (f.t < 1) {
+                glow.at(f.x, f.y - 10, 180 * f.sc, gc, .8 * (1 - f.t));
+            }
+            for (Q q : f.ps) {
+                if (q.t < 0 || q.t > q.life) {
+                    continue;
+                }
+                double u = q.t / q.life;
+                if ("petal".equals(q.ty)) {
+                    glow.at(f.x + q.x, f.y + q.y, 34 * f.sc + 10, gc, .4 * (1 - u));
+                } else if ("emb2".equals(q.ty)) {
+                    glow.at(f.x + q.x, f.y + q.y, 10, gc, .22 * (1 - u));
+                }
+            }
+        }
+    }
+
+    /** a blast lights up everything around it for a moment */
+    void boomHoles(Ambient.HoleFn h) {
+        for (Boom f : booms) {
+            if (f.t < 1.1) {
+                double u = f.t / 1.1, fl = 1 + .08 * Math.sin(f.t * 60);
+                h.at(f.x, f.y - 10, (170 + 90 * (1 - u)) * f.sc * fl, f.t < .35 ? 1 : 1 - (f.t - .35) / .75);
             }
         }
     }

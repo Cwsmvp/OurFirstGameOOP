@@ -2,6 +2,7 @@ package entity.weapons;
 
 import entity.combat.CircleHitbox;
 import entity.combat.CombatContext;
+import entity.combat.CombatTarget;
 import entity.combat.DamageInfo;
 import entity.combat.SectorHitbox;
 import entity.combat.Wielder;
@@ -48,6 +49,17 @@ public final class Dagger extends Weapon {
     @Override public void debugFillEnergy(){energy=maxEnergy();}
     @Override public boolean cast(int slot,Wielder wielder){if(slot<0||slot>=skills.size())return false;Skill skill=skills.get(slot);if(!skill.ready()||energy<skill.energyCost())return false;energy-=skill.energyCost();return skill.activate();}
     @Override public void update(double dt,Wielder wielder,CombatContext context){for(Skill skill:skills)skill.update(dt,wielder,context);energy=Math.min(maxEnergy(),energy+maxEnergy()*number("ultimate.passiveRegenPercentPerSecond",.75)*.01*dt);slashTime=Math.max(0,slashTime-dt);for(int i=slashEffects.size()-1;i>=0;i--){SlashFx effect=slashEffects.get(i);effect.life-=dt;if(effect.life<=0)slashEffects.remove(i);}}
+    @Override public void onPause(Wielder wielder,CombatContext context){
+        Skill.Phase phase=shadowDance.phase();
+        if(phase!=Skill.Phase.READY&&phase!=Skill.Phase.COOLDOWN){
+            shadowDance.cancelToCooldown();
+            if(phase==Skill.Phase.ACTIVE||phase==Skill.Phase.RECOVERY)context.control().teleport(shadowDance.startX,shadowDance.startY);
+            context.control().setOpacity(1,0);
+            context.control().setUntargetable(false,0);
+            context.control().unlockMovement();
+            context.control().unlockCamera();
+        }
+    }
     @Override public void draw(Graphics2D g,Wielder wielder,CombatContext context){
         if(sprite==null)return;
         double a=angle(wielder),swing=slashTime>0?Math.sin((1-slashTime/number("attack.animationSeconds",.18))*Math.PI)*Math.toRadians(35):0;
@@ -78,10 +90,12 @@ public final class Dagger extends Weapon {
     }
     private final class ShadowDance extends Skill{
         private double centerX,centerY,startX,startY,elapsed;
-        ShadowDance(){super("Bão song nhận",.18,number("ultimate.duration",2.6),.22,number("ultimate.cooldown",8),maxEnergy());}
-        @Override protected void onActiveStart(Wielder w,CombatContext c){double px=w.x()+14,py=w.y()+14,dx=w.aimX()-px,dy=w.aimY()-py,distance=Math.hypot(dx,dy),range=number("ultimate.range",180);if(distance>range){dx=dx/distance*range;dy=dy/distance*range;}centerX=px+dx;centerY=py+dy;startX=w.x();startY=w.y();elapsed=0;slashEffects.clear();c.control().lockMovement(number("ultimate.duration",2.6)+number("ultimate.recovery",.22));c.control().setOpacity(number("ultimate.opacity",.22),number("ultimate.duration",2.6)+.3);c.control().setUntargetable(true,number("ultimate.duration",2.6)+.3);c.burstPalette(centerX,centerY,24,new Color(128,77,255),new Color(245,77,232),new Color(86,241,255));}
-        @Override protected void onActiveUpdate(double dt,Wielder w,CombatContext c){elapsed+=dt;double dashTime=number("ultimate.dashSeconds",.24),radius=number("ultimate.radius",54),progress=Math.min(1,(elapsed%dashTime)/dashTime),ease=progress*progress*(3-2*progress);int pass=(int)(elapsed/dashTime);double direction=pass*Math.PI/4.0,travel=(ease*2-1)*radius,dx=Math.cos(direction)*travel,dy=Math.sin(direction)*travel;c.control().teleport(centerX+dx-14,centerY+dy-14);c.burstPalette(centerX+dx,centerY+dy,3,new Color(109,63,206),new Color(243,76,234),new Color(102,234,255));if(progress<dt/dashTime){slashEffects.add(new SlashFx(centerX,centerY,direction-Math.PI/2,pass%ultimateSlashes.length,number("ultimate.effect.life",.2)));c.hit(new CircleHitbox(centerX,centerY,number("ultimate.hitRadius",35)),new DamageInfo(number("ultimate.damagePerPass",8),name(),DamageInfo.DamageType.PHYSICAL));c.burstPalette(centerX,centerY,14,new Color(109,63,206),new Color(243,76,234),new Color(102,234,255),new Color(255,175,103));}}
-        @Override protected void onRecoveryStart(Wielder w,CombatContext c){c.control().teleport(startX,startY);c.control().setOpacity(1,0);c.control().setUntargetable(false,0);c.control().unlockMovement();}
+        private CombatTarget activeTarget;
+        ShadowDance(){super("Bão song nhận",.18,number("ultimate.duration",10),.22,number("ultimate.cooldown",8),maxEnergy());}
+        @Override protected void onActiveStart(Wielder w,CombatContext c){activeTarget=c.target();if(activeTarget==null)activeTarget=nearestTarget(c,w.x()+14,w.y()+14);double px=w.x()+14,py=w.y()+14,dx=w.aimX()-px,dy=w.aimY()-py,distance=Math.hypot(dx,dy),range=number("ultimate.range",180);if(activeTarget!=null){dx=activeTarget.x()-px;dy=activeTarget.y()-py;distance=Math.hypot(dx,dy);}if(distance>range){dx=dx/distance*range;dy=dy/distance*range;}centerX=activeTarget==null?px+dx:activeTarget.x();centerY=activeTarget==null?py+dy:activeTarget.y();startX=w.x();startY=w.y();elapsed=0;slashEffects.clear();c.control().setCameraZoom(1.12,number("ultimate.duration",5)+.35);c.control().focusCameraAt(centerX,centerY);c.control().lockMovement(number("ultimate.duration",10)+number("ultimate.recovery",.22));c.control().setOpacity(number("ultimate.opacity",.22),number("ultimate.duration",10)+.3);c.control().setUntargetable(true,number("ultimate.duration",10)+.3);c.burstPalette(centerX,centerY,24,new Color(128,77,255),new Color(245,77,232),new Color(86,241,255));}
+        @Override protected void onActiveUpdate(double dt,Wielder w,CombatContext c){elapsed+=dt;if(activeTarget==null||!activeTarget.isAlive()){activeTarget=nearestTarget(c,centerX,centerY);if(activeTarget==null)return;}centerX=activeTarget.x();centerY=activeTarget.y();c.control().focusCameraAt(centerX,centerY);double dashTime=number("ultimate.dashSeconds",.24),radius=number("ultimate.radius",54),progress=Math.min(1,(elapsed%dashTime)/dashTime),ease=progress*progress*(3-2*progress);int pass=(int)(elapsed/dashTime);double direction=pass*Math.PI/4.0,travel=(ease*2-1)*radius,dx=Math.cos(direction)*travel,dy=Math.sin(direction)*travel;c.control().teleport(centerX+dx-14,centerY+dy-14);c.burstPalette(centerX+dx,centerY+dy,3,new Color(109,63,206),new Color(243,76,234),new Color(102,234,255));if(progress<dt/dashTime){slashEffects.add(new SlashFx(centerX,centerY,direction-Math.PI/2,pass%ultimateSlashes.length,number("ultimate.effect.life",.2)));c.hit(activeTarget,new DamageInfo(number("ultimate.damagePerPass",8),name(),DamageInfo.DamageType.PHYSICAL));c.burstPalette(centerX,centerY,14,new Color(109,63,206),new Color(243,76,234),new Color(102,234,255),new Color(255,175,103));}}
+        private CombatTarget nearestTarget(CombatContext c,double x,double y){CombatTarget nearest=null;double distance=Double.POSITIVE_INFINITY;for(CombatTarget candidate:c.targets())if(candidate!=null&&candidate.isAlive()){double d=Math.hypot(candidate.x()-x,candidate.y()-y);if(d<distance){distance=d;nearest=candidate;}}return nearest;}
+        @Override protected void onRecoveryStart(Wielder w,CombatContext c){c.control().teleport(startX,startY);c.control().setOpacity(1,0);c.control().setUntargetable(false,0);c.control().unlockMovement();c.control().unlockCamera();c.control().setCameraZoom(1,.35);}
         void drawCircle(Graphics2D g){if(phase()==Skill.Phase.ACTIVE||phase()==Skill.Phase.WINDUP){int r=(int)number("ultimate.radius",54);g.setColor(new Color(180,72,255,65));g.fillOval((int)centerX-r,(int)centerY-r,2*r,2*r);g.setColor(new Color(128,238,255,220));g.setStroke(new BasicStroke(2));g.drawOval((int)centerX-r,(int)centerY-r,2*r,2*r);}}
     }
 }
