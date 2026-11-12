@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.ThreadLocalRandom;
 
 /** Calligraphy brush weapon: ink shots, a defensive burning ward, and a rooted burn seal. */
 public final class Brush extends Weapon {
@@ -55,9 +56,9 @@ public final class Brush extends Weapon {
         for(InkBolt bolt:bolts)bolt.draw(g,c.drawHitboxes());
         for(InkParticle particle:qInkParticles)particle.draw(g);
         Skill ward=skills.get(1);if(ward.phase()==Skill.Phase.ACTIVE)drawWard(g,cx,cy,wardTime(ward),n("skill.radius",62),true);
-        ErasureSeal seal=(ErasureSeal)skills.get(2);if(seal.lockedTarget!=null){if(seal.phase()==Skill.Phase.WINDUP)drawImage(g,ultimateCage,seal.targetX,seal.targetY,n("ultimate.radius",48)*5,n("ultimate.radius",48)*5);else if(seal.phase()==Skill.Phase.ACTIVE)drawSeal(g,seal.targetX,seal.targetY,seal.elapsed,n("ultimate.radius",48));}
+        ErasureSeal seal=(ErasureSeal)skills.get(2);for(CombatTarget target:seal.lockedTargets){if(target==null)continue;if(seal.phase()==Skill.Phase.WINDUP)drawImage(g,ultimateCage,target.x(),target.y(),n("ultimate.radius",48)*5,n("ultimate.radius",48)*5);else if(seal.phase()==Skill.Phase.ACTIVE)drawSeal(g,target.x(),target.y(),seal.elapsed,n("ultimate.radius",48));}
     }
-    @Override public void drawUnder(Graphics2D g,Wielder w,CombatContext c){ErasureSeal seal=(ErasureSeal)skills.get(2);if(seal.lockedTarget!=null&&seal.phase()==Skill.Phase.ACTIVE&&seal.elapsed>=n("ultimate.lockDuration",.5)+n("ultimate.glyphDuration",1))drawGroundFire(g,seal.targetX,seal.targetY+14,n("ultimate.groundFireSize",138));}
+    @Override public void drawUnder(Graphics2D g,Wielder w,CombatContext c){ErasureSeal seal=(ErasureSeal)skills.get(2);if(seal.phase()==Skill.Phase.ACTIVE&&seal.elapsed>=n("ultimate.lockDuration",.5)+n("ultimate.glyphDuration",1))for(CombatTarget target:seal.lockedTargets)if(target!=null&&target.isAlive())drawGroundFire(g,target.x(),target.y()+14,n("ultimate.groundFireSize",138));}
     private double wardTime(Skill skill){return skill.phase()==Skill.Phase.ACTIVE?1:0;}
     private void drawWard(Graphics2D g,double x,double y,double t,double radius,boolean aroundPlayer){
         drawGif(g,circleFrames,x,y,radius*2.45,1.0);
@@ -78,7 +79,7 @@ public final class Brush extends Weapon {
         if(frames.isEmpty())return;int index=(int)(visualTime/0.07)%frames.size();BufferedImage frame=frames.get(index);var oldComposite=g.getComposite();var hints=g.getRenderingHints();try{g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,(float)Math.max(0,Math.min(1,opacity))));g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);g.drawImage(frame,(int)(x-size/2),(int)(y-size/2),(int)size,(int)size,null);}finally{g.setComposite(oldComposite);g.setRenderingHints(hints);}
     }
     private double aimAngle(Wielder w){return Math.atan2(w.aimY()-(w.y()+14),w.aimX()-(w.x()+14));}
-    private void shoot(Wielder w,CombatContext c,double damage){double a=aimAngle(w),cx=w.x()+14,cy=w.y()+14,px=-Math.sin(a),py=Math.cos(a);swipeRemaining=n("attack.swipeDuration",.28);for(int i=-1;i<=1;i++){double spread=i*n("attack.projectileSpread",Math.PI/3),x=cx+Math.cos(a)*n("attack.muzzle",38)+px*i*n("attack.strokeSpacing",7),y=cy+Math.sin(a)*n("attack.muzzle",38)+py*i*n("attack.strokeSpacing",7);bolts.add(new InkBolt(x,y,a+spread,damage));}}
+    private void shoot(Wielder w,CombatContext c,double damage){double a=aimAngle(w),cx=w.x()+14,cy=w.y()+14,px=-Math.sin(a),py=Math.cos(a);swipeRemaining=n("attack.swipeDuration",.28);for(int i=-1;i<=1;i++){double spread=(ThreadLocalRandom.current().nextDouble()*2-1)*n("attack.projectileSpread",.38),x=cx+Math.cos(a)*n("attack.muzzle",38)+px*i*n("attack.strokeSpacing",7),y=cy+Math.sin(a)*n("attack.muzzle",38)+py*i*n("attack.strokeSpacing",7);bolts.add(new InkBolt(x,y,a+spread,damage));}}
     private void burnTarget(CombatContext c,CombatTarget target,double seconds,double damage){if(target==null||!target.isAlive())return;c.hit(target,new DamageInfo(damage,"Calligraphy",DamageInfo.DamageType.MAGIC));target.apply(new StatusEffect(StatusEffect.Type.SLOW,seconds,.55));}
     private double n(String key,double fallback){return WeaponResources.number(data,key,fallback);}
     private String resource(String key){return data.getProperty(key,"");}
@@ -99,18 +100,19 @@ public final class Brush extends Weapon {
     }
     private void spawnQInk(Wielder w){qInkParticles.clear();double cx=w.x()+14,cy=w.y()+14,r=n("skill.inkParticleRadius",48);for(int i=0;i<12;i++){double angle=Math.PI*2*i/12.0;qInkParticles.add(new InkParticle(cx,cy,angle,r));}}
     private final class ErasureSeal extends Skill{
-        private double elapsed,burnTimer,targetX,targetY;
-        private CombatTarget lockedTarget;
+        private double elapsed,burnTimer;
+        private final List<CombatTarget> lockedTargets=new ArrayList<>();
         ErasureSeal(){super("Phong Ấn · Mực Diệt",n("ultimate.windup",.45),n("ultimate.duration",5.25),n("ultimate.recovery",.4),n("ultimate.cooldown",12),maxEnergy());}
-        @Override protected void onActiveStart(Wielder w,CombatContext c){elapsed=0;burnTimer=0;lockedTarget=c.target();if(lockedTarget==null)return;targetX=lockedTarget.x();targetY=lockedTarget.y();lockedTarget.trapFor(n("ultimate.duration",5.25)+.1);c.burstPalette(targetX,targetY,16,new Color(25,25,24),new Color(105,101,93),new Color(239,233,218));}
-        @Override protected void onActiveUpdate(double dt,Wielder w,CombatContext c){if(lockedTarget==null){elapsed+=dt;return;}double previous=elapsed;elapsed+=dt;if(lockedTarget.isAlive())lockedTarget.trapFor(Math.max(.05,n("ultimate.duration",5.25)-elapsed+.05));double lock=n("ultimate.lockDuration",.5),burnStart=lock+n("ultimate.glyphDuration",.75);if(previous<lock&&elapsed>=lock)c.burstPalette(targetX,targetY,18,new Color(25,25,24),new Color(191,181,160),new Color(255,246,222));if(previous<burnStart&&elapsed>=burnStart){burnTimer=0;c.burstPalette(targetX,targetY,36,new Color(48,32,25),new Color(173,84,42),new Color(255,192,91),new Color(255,239,193));}if(elapsed<burnStart)return;burnTimer-=dt;if(burnTimer<=0){burnTarget(c,lockedTarget,.65,n("ultimate.burnDamage",9));c.burstPalette(targetX,targetY,7,new Color(48,32,25),new Color(181,91,43),new Color(255,193,99));burnTimer+=n("ultimate.burnInterval",.5);}}
+        @Override protected void onActiveStart(Wielder w,CombatContext c){elapsed=0;burnTimer=0;lockedTargets.clear();CombatTarget primary=c.target();if(primary==null)return;double radius=n("ultimate.radius",48);for(CombatTarget target:c.targets()){if(target==null||!target.isAlive())continue;if(target!=primary&&Math.hypot(target.x()-primary.x(),target.y()-primary.y())>radius*5)continue;lockedTargets.add(target);target.trapFor(n("ultimate.duration",5.25)+.1);if(lockedTargets.size()>=5)break;}for(CombatTarget target:lockedTargets)c.burstPalette(target.x(),target.y(),16,new Color(25,25,24),new Color(105,101,93),new Color(239,233,218));}
+        @Override protected void onActiveUpdate(double dt,Wielder w,CombatContext c){double previous=elapsed;elapsed+=dt;double lock=n("ultimate.lockDuration",.5),burnStart=lock+n("ultimate.glyphDuration",.75);for(CombatTarget target:lockedTargets){if(target==null||!target.isAlive())continue;target.trapFor(Math.max(.05,n("ultimate.duration",5.25)-elapsed+.05));if(previous<lock&&elapsed>=lock)c.burstPalette(target.x(),target.y(),18,new Color(25,25,24),new Color(191,181,160),new Color(255,246,222));if(previous<burnStart&&elapsed>=burnStart)c.burstPalette(target.x(),target.y(),36,new Color(48,32,25),new Color(173,84,42),new Color(255,192,91),new Color(255,239,193));}if(elapsed<burnStart)return;burnTimer-=dt;if(burnTimer<=0){for(CombatTarget target:lockedTargets)if(target!=null&&target.isAlive())burnTarget(c,target,.65,n("ultimate.burnDamage",9));burnTimer+=n("ultimate.burnInterval",.5);}}
     }
     private final class InkBolt{
-        double x,y,vx,vy,life=3;final double damage,speed=n("projectile.speed",330);boolean active=true;
+        double x,y,vx,vy,life=3,age;final double damage,speed=n("projectile.speed",330);boolean active=true;
         InkBolt(double x,double y,double angle,double damage){this.x=x;this.y=y;this.damage=damage;vx=Math.cos(angle)*speed;vy=Math.sin(angle)*speed;}
         void update(double dt, CombatContext c) {
             CombatTarget target = c.target();
-            if (target != null && target.isAlive()) {
+            age += dt;
+            if (age >= n("projectile.homingDelay",.14) && target != null && target.isAlive()) {
                 double desired = Math.atan2(target.y() - y, target.x() - x), current = Math.atan2(vy, vx);
                 double diff = Math.atan2(Math.sin(desired - current), Math.cos(desired - current));
                 current += Math.max(-n("projectile.turnRate", 8) * dt, Math.min(n("projectile.turnRate", 8) * dt, diff));

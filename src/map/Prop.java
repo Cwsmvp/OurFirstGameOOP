@@ -102,6 +102,7 @@ final class Prop {
         d("gclam", 13, INF, true, false, "stone");
         d("anchor", 12, INF, true, false, "metal");
         d("wreck", 24, INF, true, false, "wood");
+        d("fountain", 28, INF, true, false, "stone");
         d("ruby", 12, INF, true, false, "stone");
         d("oshard", 11, INF, true, false, "stone");
         d("gcoffin", 13, INF, true, false, "wood");
@@ -114,6 +115,10 @@ final class Prop {
         d("orb", 11, INF, true, false, "stone");
         d("shelf", 13, 3, true, false, "wood", "#5a3e24", "#3a2616");
         d("armor", 10, 3, true, false, "metal", "#8a8e96", "#5a5e66", "#c8ccd4");
+        // hidden scenes (Eggs): the scene itself, the invisible pieces that take up room around it, the portrait on the wall
+        d("egg", 16, INF, true, false, "stone");
+        d("eggB", 10, INF, true, false, "stone");
+        d("eggPic", 4, INF, false, true, "wood");
     }
 
     /** Props that are drawn once for a whole run of cells (a long table, a coffin, a boulder of 4 cells...). */

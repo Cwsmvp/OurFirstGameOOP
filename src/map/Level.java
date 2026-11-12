@@ -63,19 +63,23 @@ final class Level {
     final int li, W, H;
     final byte[] tiles, vein, lane, laneH, cwall;
     final int[] owner, doorOf, corrOf;
+    /** level 3: sand patch strength per tile (0..255), set by Ponds; null on other levels */
+    int[] sand;
     final List<Room> rooms = new ArrayList<>();
     final List<Corridor> corridors = new ArrayList<>();
     final List<Prop> props = new ArrayList<>();
     final List<Light> lights = new ArrayList<>();
     final List<Tower> towers = new ArrayList<>();
     final Set<Integer> tset = new HashSet<>();
-    /** Level 4 mid-room cover drawn as one object per cluster: bookshelf + cauldron masses and amethyst monoliths (both block everything). */
-    final Set<Integer> mason = new HashSet<>(), crys = new HashSet<>(), sol = new HashSet<>();
+    /** Level 4 mid-room cover, drawn as one object per cluster: bookshelves (see Shelves) and amethyst monoliths. sol = both. */
+    final Set<Integer> shelf = new HashSet<>(), crys = new HashSet<>(), sol = new HashSet<>();
     /** Level 3 reef clumps added to open rooms (always drawn as kelp). */
     final Set<Integer> reefT = new HashSet<>();
     /** Top-wall centre banners {x, y} and the two wall tiles each one covers. */
     final List<double[]> banners = new ArrayList<>();
     final Set<Integer> bset = new HashSet<>();
+    /** mid-room cover that lies straight on the room's floor (level 2 stone piles): the floor is painted under it */
+    final Set<Integer> bare = new HashSet<>();
     final Theme th;
     double spawnX, spawnY;
     int normalCount, cleared;
@@ -117,15 +121,14 @@ final class Level {
         return tileAt(x, y) == WALL && owner[idx(x, y)] == INNER;
     }
 
-    boolean doorLocked(int tx, int ty) {
-        if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false;
-        int room = doorOf[idx(tx, ty)];
-        return room >= 0 && rooms.get(room).isLocked();
-    }
-
-    /** Combat seals block the full doorway, independently of its visual animation. */
+    /** A doorway is blocked while its room's encounter is active. */
     boolean blocked(int tx, int ty) {
-        return tileAt(tx, ty) != FLOOR || doorLocked(tx, ty);
+        if (tileAt(tx, ty) != FLOOR) return true;
+        if (tx < 0 || ty < 0 || tx >= W || ty >= H) return true;
+        int door = doorOf[idx(tx, ty)];
+        if (door < 0) return false;
+        Room room = rooms.get(door);
+        return room.isLocked() || (room.isBoss() && cleared < normalCount);
     }
 
     Room roomOf(double x, double y) {

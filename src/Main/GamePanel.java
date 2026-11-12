@@ -19,6 +19,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.Window;
 import java.awt.event.WindowEvent;
 
@@ -167,6 +168,7 @@ public class GamePanel extends JPanel {
 
         // Khoảng cách tối thiểu giữa tâm hai quái (tăng nếu muốn thưa hơn)
         double minDistance = TILE_SIZE * 0.5;
+        double minDistanceSquared = minDistance * minDistance;
 
         for (int i = 0; i < monsters.size(); i++) {
 
@@ -186,16 +188,18 @@ public class GamePanel extends JPanel {
 
                 double dx = b.x - a.x;
                 double dy = b.y - a.y;
-                double distance = Math.sqrt(dx * dx + dy * dy);
+                double distanceSquared = dx * dx + dy * dy;
 
-                if (distance >= minDistance) {
+                if (distanceSquared >= minDistanceSquared) {
                     continue;
                 }
+
+                double distance = Math.sqrt(distanceSquared);
 
                 double nx;
                 double ny;
 
-                if (distance < 0.001) {
+                if (distanceSquared < 0.000001) {
                     // Trùng hẳn một vị trí: chọn hướng đẩy khác nhau cho mỗi cặp
                     double angle = (i + 1) * 2.4 + j;
                     nx = Math.cos(angle);
@@ -363,6 +367,14 @@ public class GamePanel extends JPanel {
         }
         Graphics2D drawing = (Graphics2D) graphics.create();
         try {
+            drawing.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_OFF);
+            drawing.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+            drawing.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            drawing.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                    RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
             gameStateManager.draw(drawing);
             if (showFps) {
                 drawing.setColor(new Color(5, 15, 25, 210));

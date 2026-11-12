@@ -326,7 +326,7 @@ public class Ninja extends Monster {
 
     private void updateAttack() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Đang nghỉ giữa hai đòn
         if (!attacking) {
@@ -472,7 +472,7 @@ public class Ninja extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (state == MonsterState.DEAD) {
 

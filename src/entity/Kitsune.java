@@ -104,7 +104,7 @@ public class Kitsune extends Monster {
 
     private MonsterState lastState = MonsterState.IDLE;
 
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     private boolean facingLeft = false;
 
@@ -487,7 +487,7 @@ public class Kitsune extends Monster {
             lastState = state;
 
             stateStartTime =
-                    System.currentTimeMillis();
+                    now();
 
             lastFiredCycle = -1;
         }
@@ -499,7 +499,7 @@ public class Kitsune extends Monster {
                 ? SIDE_LEFT
                 : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         long elapsed = now - stateStartTime;
 
@@ -760,7 +760,7 @@ public class Kitsune extends Monster {
     @Override
     public void update() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Quái chết: cầu lửa đang bay biến mất
         if (state == MonsterState.DEAD || hp <= 0) {
@@ -813,7 +813,7 @@ public class Kitsune extends Monster {
 
     private void drawProjectiles(Graphics2D g2) {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Cầu lửa xoay theo hướng bay
         for (Fireball f : fireballs) {
@@ -851,7 +851,7 @@ public class Kitsune extends Monster {
         if (state == MonsterState.DEAD) {
 
             long elapsed =
-                    System.currentTimeMillis()
+                    now()
                     - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {

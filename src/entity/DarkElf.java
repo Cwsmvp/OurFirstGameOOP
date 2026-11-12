@@ -458,7 +458,7 @@ public class DarkElf extends Monster {
     @Override
     public void update() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Chết: cầu phép đang bay biến mất, vụ nổ đang chạy thì chạy nốt
         if (state == MonsterState.DEAD || hp <= 0) {
@@ -510,7 +510,7 @@ public class DarkElf extends Monster {
 
     private void updateAttack() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Đang nghỉ giữa hai đòn
         if (!attacking) {
@@ -754,7 +754,7 @@ public class DarkElf extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (state == MonsterState.DEAD) {
 

@@ -90,7 +90,7 @@ public class Skeleton extends Monster {
 
     private MonsterState lastState = MonsterState.IDLE;
 
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // Hướng nhìn
     private boolean facingLeft = false;
@@ -394,7 +394,7 @@ public class Skeleton extends Monster {
 
             lastState = state;
 
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -406,7 +406,7 @@ public class Skeleton extends Monster {
 
         int side = facingLeft ? SIDE_LEFT : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         long elapsed = now - stateStartTime;
 
@@ -516,7 +516,7 @@ public class Skeleton extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // --------------------------------------
         // Đang giơ khiên
@@ -566,7 +566,7 @@ public class Skeleton extends Monster {
         shieldReady = false;
 
         // Ghi nhận thời điểm sử dụng khiên
-        shieldStartTime = System.currentTimeMillis();
+        shieldStartTime = now();
 
         shieldEndTime = shieldStartTime + SHIELD_DURATION;
 
@@ -666,7 +666,7 @@ public class Skeleton extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;

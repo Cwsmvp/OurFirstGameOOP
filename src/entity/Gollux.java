@@ -115,7 +115,7 @@ public class Gollux extends Monster {
     private static final int DEATH_POSE_FRAME = 1;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // Gollux đang quay sang trái hay phải (sprite gốc quay sang phải)
     private boolean facingLeft = false;
@@ -502,7 +502,7 @@ public class Gollux extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -510,7 +510,7 @@ public class Gollux extends Monster {
 
         int side = facingLeft ? SIDE_LEFT : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
         long elapsed = now - stateStartTime;
 
         // Chết: giữ tư thế bị đánh (mờ dần được xử lý trong draw)
@@ -593,7 +593,7 @@ public class Gollux extends Monster {
                 hp = 0;
                 healing = false;
                 state = MonsterState.DEAD;
-                deathStartTime = System.currentTimeMillis();
+                deathStartTime = now();
             }
 
             return;
@@ -617,7 +617,7 @@ public class Gollux extends Monster {
 
         healing = true;
         healApplied = false;
-        healStartTime = System.currentTimeMillis();
+        healStartTime = now();
 
         hitCounter = 0;
     }
@@ -665,7 +665,7 @@ public class Gollux extends Monster {
 
         // Đang hồi máu: không di chuyển, không đánh, không bị choáng
         if (healing) {
-            updateHealing(System.currentTimeMillis());
+            updateHealing(now());
             return;
         }
 
@@ -708,7 +708,7 @@ public class Gollux extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;

@@ -54,9 +54,9 @@ final class Sprites {
     static BufferedImage prop(Prop p, int li) {
         String k = p.kind;
         switch (k) {
-            case "urn": return urn(C("#7a5a40"), p.round);
-            case "pot": return urn(C("#8a5a3a"), p.round);
-            case "blackurn": return urn(C("#2a1c1e"), p.round);
+            case "urn":
+            case "pot": return jar(li, p.round);
+            case "blackurn": return jar(4, p.round);
             case "crate": return crate(li, false);
             case "skullbox5": return crate(4, true);
             case "barrel": return barrel();
@@ -105,7 +105,7 @@ final class Sprites {
             case "dstatue": return demonStatue();
             case "tree": return tree(p.cc);
             case "cypress": return cypress(p.cc);
-            case "shelf": return shelf();
+            case "shelf": return shelf(p.pv);
             case "armor": return armor();
             default: return null;
         }
@@ -119,7 +119,7 @@ final class Sprites {
             case "vines": return vines(n);
             case "table": return table(n, heavyMask(lead));
             case "vrock": return vrock();
-            case "crack": return lavaCrack(n);
+            case "crack": return lavaCrack(n, lead.v % 3);
             default: return null;
         }
     }
@@ -135,6 +135,45 @@ final class Sprites {
     }
 
     // ------------------------------------------------------------------ common decor
+
+    /** web JARP: clay jar colours per level {body, light, shade, dark, band, outline} */
+    private static final String[][] JARP = {
+        {"#9a5a32", "#c4804a", "#6e3c1e", "#4a2410", "#d8a060", "#200e06"},
+        {"#6e7a52", "#94a070", "#4a5636", "#2e3820", "#a8b880", "#121808"},
+        {"#4a7a96", "#72a6c0", "#2e5470", "#1a3448", "#d8c890", "#08141e"},
+        {"#6a4a82", "#9070aa", "#4a3060", "#2e1a40", "#c8a0e0", "#120818"},
+        {"#3a2626", "#5a3a36", "#241414", "#140808", "#c83a1a", "#080202"}};
+
+    /** web genJar: a clay jar in the level's colours (v = the round, squat one) */
+    static BufferedImage jar(int lv, boolean v) {
+        return get("jar" + lv + v, () -> {
+            String[] P = JARP[lv];
+            String b = P[0], h = P[1], s = P[2], d = P[3], band = P[4];
+            int[] prof = v ? new int[]{2, 3, 2, 2, 3, 4, 5, 5, 5, 5, 5, 4, 3, 3} : new int[]{3, 4, 3, 2, 2, 4, 5, 6, 6, 6, 6, 6, 5, 4, 3, 3};
+            int w = 13, c = 6, n = prof.length;
+            Spr sp = new Spr(w, n);
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < w; x++) {
+                    int hw = prof[y], dd = x - c;
+                    if (Math.abs(dd) > hw) {
+                        continue;
+                    }
+                    String col;
+                    if (y == 0) col = h;
+                    else if (y == 1) col = dd < 0 ? h : b;
+                    else if (prof[y] <= 2 && y < 5) col = d;
+                    else if (y == (v ? 7 : 8)) col = (Math.abs(dd) + y) % 2 != 0 ? band : s;
+                    else if (y >= n - 2) col = dd < -1 ? b : s;
+                    else {
+                        double t = (double) dd / hw;
+                        col = t < -.55 ? h : t > .45 ? s : (t > .1 && y > n - 5) ? s : b;
+                    }
+                    sp.p(x, y, col);
+                }
+            }
+            return sp.img(P[5]);
+        });
+    }
 
     static BufferedImage urn(int c, boolean round) {
         return get("urn" + c + round, () -> {
@@ -250,17 +289,22 @@ final class Sprites {
 
     static BufferedImage bones() {
         return get("bones", () -> {
-            Spr s = new Spr(16, 9);
-            int b = C("#D8CBA8"), d = C("#a89a78");
-            s.ln(1, 7, 12, 3, b);
-            s.ln(2, 2, 14, 8, b);
-            s.e(1.5, 7, 1.2, 1.2, b);
-            s.e(12.5, 3, 1.2, 1.2, b);
-            s.e(8, 4.5, 3.2, 3, b);
-            s.r(6, 6, 4, 2, b);
-            s.p(7, 4, C("#1a1008"));
-            s.p(9, 4, C("#1a1008"));
-            s.r(7, 7, 3, 1, d);
+            // what is left of a skeleton, lying where it fell: the skull, the rib cage, long bones aslant, chips
+            Spr s = new Spr(23, 14);
+            String[][] B = Loose.BONES;
+            java.util.Map<Character, String> pal = XBarrel.pal("b", "#efe6cc", "d", "#b8ab88", "k", "#1a1008");
+            int[][] at = {{1, 6, 1, 0}, {2, 4, 2, 11}, {6, 8, 6, 0}, {1, 16, 6, 1}, {0, 12, 0, 0}, {4, 11, 9, 0}, {4, 20, 2, 0}, {3, 16, 1, 0}, {4, 0, 12, 0}};
+            for (int[] a : at) { // {piece, x, y, mirrored}
+                String[] r = B[a[0]];
+                for (int y = 0; y < r.length; y++) {
+                    for (int x = 0; x < r[y].length(); x++) {
+                        char ch = r[y].charAt(a[3] != 0 ? r[y].length() - 1 - x : x);
+                        if (ch != '.') {
+                            s.p(a[1] + x, a[2] + y, pal.get(ch));
+                        }
+                    }
+                }
+            }
             return s.img("#1a1208");
         });
     }
@@ -446,15 +490,29 @@ final class Sprites {
         });
     }
 
+    /** level 3 seaweed: a tuft of four waving ribbons with pointed leaflets, green, blue and teal mixed */
     static BufferedImage kelpProp(int v) {
-        return get("kelpP" + (v % 2), () -> {
-            Spr s = new Spr(10, 16);
-            String[] c = v % 2 == 0 ? new String[]{"#2a8a52", "#4ab86a"} : new String[]{"#2a6ab0", "#4a96e0"};
-            for (int k = 0; k < 3; k++) {
-                int bx = 2 + k * 3;
-                for (int y = 15; y > 3 + k % 2 * 3; y--) {
-                    double sw = Math.sin(y * .5 + k) * 1.2;
-                    s.p(bx + sw, y, C(c[(y + k) % 3 == 0 ? 1 : 0]));
+        return get("kelpP" + (v % 3), () -> {
+            Spr s = new Spr(17, 23);
+            String[][] pal = {{"#0f3a2a", "#1e6a44", "#2e9a5a", "#74d890"}, {"#0e2a5a", "#1c4a92", "#2e6ec0", "#74b0f4"}, {"#0c3a44", "#1a6a72", "#2a9a9a", "#6ad8d0"}};
+            int[][] mix = {{0, 2, 0, 1}, {1, 2, 1, 0}, {2, 0, 1, 2}};
+            int[] bx = {3, 7, 10, 13}, top = {9, 1, 5, 11};
+            s.e(8, 22, 6, 1, C("#8a8a70"));
+            for (int k = 0; k < 4; k++) {
+                String[] p = pal[mix[v % 3][k]];
+                for (int y = 22; y >= top[k]; y--) {
+                    int t = 22 - y;
+                    double x = bx[k] + Math.sin(t * .5 + k * 1.9) * (1.1 + t * .05);
+                    boolean tip = y <= top[k] + 1;
+                    s.p(x, y, t % 4 == 1 ? p[3] : p[2]);
+                    if (!tip) {
+                        s.p(x + 1, y, p[1]);
+                    }
+                    if (!tip && t > 2 && t % 4 == 2) { // a leaflet, left and right in turn
+                        boolean lf = (t / 4 + k) % 2 == 0;
+                        s.p(x + (lf ? -1 : 2), y, p[2]);
+                        s.p(x + (lf ? -2 : 3), y - 1, p[3]);
+                    }
                 }
             }
             return s.img("#06141a");
@@ -860,38 +918,54 @@ final class Sprites {
 
     // ------------------------------------------------------------------ level 4 cover
 
+    /** level 4: the big black cauldron: thick rim, ring handles, three legs, the brew bright violet to the brim */
     static BufferedImage gcauldron() {
         return get("gcaul", () -> {
-            Spr s = new Spr(32, 26);
-            int b = C("#1e1e24"), b2 = C("#2e2e36"), h = C("#4a4a56"), p1 = C("#7a2aa8"), p2 = C("#B65BD9"), p3 = C("#e0b0ff");
-            for (int x : new int[]{5, 25}) {
-                s.r(x, 22, 3, 4, b);
+            Spr s = new Spr(34, 28);
+            int b = C("#15151b"), b2 = C("#24242c"), h = C("#4a4a58"), rim = C("#34343e"), rimL = C("#5e5e6c");
+            for (int x : new int[]{6, 16, 26}) { // three short legs
+                s.r(x, 24, 3, 4, b);
+                s.r(x, 24, 1, 3, b2);
             }
-            s.e(16, 15, 15, 9.5, b);
-            s.e(13, 13, 9, 6, b2);
-            s.e(9, 11, 2.5, 2, h);
-            s.r(1, 5, 30, 3, C("#3a3a44"));
-            s.r(1, 5, 30, 1, C("#5a5a66"));
-            s.e(16, 5.5, 13, 2.3, p1);
-            s.e(13, 5, 6, 1.2, p2);
-            s.e(21, 5, 1.5, 1, p3);
-            s.e(9, 6, 1.2, .8, p3);
+            for (int x : new int[]{0, 31}) { // ring handles
+                s.r(x, 11, 3, 5, rim);
+                s.r(x + 1, 12, 1, 3, b);
+            }
+            s.e(17, 16.5, 15, 10, b);
+            s.e(12.5, 14.5, 8.5, 6.5, b2);
+            s.e(9, 12, 2.6, 2.2, h);
+            s.p(8, 11, C("#7a7a8a"));
+            s.e(17, 23, 11, 2.2, C("#0c0c10"));
+            s.e(17, 6.5, 16, 4.4, rim);
+            s.e(17, 5.8, 15.5, 3.4, rimL);
+            s.e(17, 6.6, 13.2, 3, C("#5a14a0"));
+            s.e(17, 6.9, 12.6, 2.5, C("#8a28dc"));
+            s.e(14.5, 6.4, 8, 1.5, C("#aa50f4"));
+            s.e(12, 6, 3, .8, C("#d49cff"));
+            s.p(21, 6, C("#f4e0ff"));
+            s.p(25, 7, C("#d49cff"));
+            s.p(8, 7, C("#d49cff"));
             return s.img("#06060a");
         });
     }
 
     static BufferedImage cauldron() {
         return get("cauldron", () -> {
-            Spr s = new Spr(16, 14);
-            int b = C("#1e1e24"), b2 = C("#2e2e36"), p1 = C("#7a2aa8"), p2 = C("#c070ff");
-            s.r(3, 11, 2, 3, b);
-            s.r(11, 11, 2, 3, b);
-            s.e(8, 8, 7.5, 5.2, b);
-            s.e(6.5, 7, 4, 3, b2);
-            s.r(1, 3, 14, 2, C("#3a3a44"));
-            s.e(8, 3.4, 6, 1.2, p1);
-            s.p(6, 3, p2);
-            s.p(10, 3, p2);
+            Spr s = new Spr(18, 15);
+            int b = C("#15151b"), b2 = C("#24242c"), rim = C("#34343e"), rimL = C("#5e5e6c");
+            s.r(4, 12, 2, 3, b);
+            s.r(12, 12, 2, 3, b);
+            s.r(0, 6, 2, 3, rim);
+            s.r(16, 6, 2, 3, rim);
+            s.e(9, 9, 7.6, 5.2, b);
+            s.e(7, 8, 4, 3, b2);
+            s.p(5, 7, C("#4a4a58"));
+            s.e(9, 3.8, 8.2, 2.6, rim);
+            s.e(9, 3.4, 7.8, 2, rimL);
+            s.e(9, 3.9, 6.4, 1.7, C("#8a28dc"));
+            s.e(8, 3.6, 3.6, .9, C("#aa50f4"));
+            s.p(6, 3, C("#e4c0ff"));
+            s.p(11, 4, C("#d49cff"));
             return s.img("#06060a");
         });
     }
@@ -942,16 +1016,19 @@ final class Sprites {
         });
     }
 
-    static BufferedImage shelf() {
-        return get("shelf", () -> {
-            Spr s = new Spr(30, 30);
-            int fr = C("#3a2212"), bk = C("#1e120a"), bd = C("#7a5030"), top = C("#4a2e18");
+    /** the wall bookshelf of a level 4 library. kind (Prop.pv): 0 iron-bound, 1 old and rickety (breaks), 2 overstuffed (throws books out) */
+    static BufferedImage shelf(int kind) {
+        return get("shelf" + kind, () -> {
+            int up = kind == 2 ? 6 : 0;
+            Spr s = new Spr(30, 30 + up);
+            boolean old = kind == 1;
+            int fr = C(old ? "#3c3026" : "#3a2212"), bk = C("#1e120a"), bd = C(old ? "#68563f" : "#7a5030"), top = C(old ? "#544434" : "#4a2e18");
             String[] BC = {"#8a2a2a", "#2a4a8a", "#c9a55a", "#3a6a32", "#6a3a8a", "#a8602a", "#2a6a6a"};
-            s.r(0, 0, 30, 30, fr);
-            s.r(0, 0, 30, 3, top);
-            s.r(2, 3, 26, 26, bk);
+            s.r(0, up, 30, 30, fr);
+            s.r(0, up, 30, 3, top);
+            s.r(2, up + 3, 26, 26, bk);
             for (int row = 0; row < 3; row++) {
-                int y0 = 4 + row * 9;
+                int y0 = up + 4 + row * 9;
                 s.r(2, y0 + 8, 26, 1, bd);
                 int c = 3, i = 0;
                 while (c < 27) {
@@ -960,9 +1037,60 @@ final class Sprites {
                     if (c + bw > 27) {
                         bw = 27 - c;
                     }
-                    s.r(c, y0 + 8 - bh, bw, bh, C(BC[(int) ((hb >>> 4) % 7)]));
+                    boolean gone = old && Util.hash(i * 7 + row, 5) % 4 == 0, magic = kind == 2 && Util.hash(i + row * 31, 9) % 9 == 0;
+                    if (!gone) {
+                        s.r(c, y0 + 8 - bh, bw, bh, C(magic ? "#c070ff" : BC[(int) ((hb >>> 4) % 7)]));
+                        if (magic) {
+                            s.p(c, y0 + 8 - bh, "#ffffff");
+                        }
+                    }
                     c += bw;
                     i++;
+                }
+            }
+            if (kind == 0) { // an iron rail, an iron foot and straps down the sides
+                s.r(0, 0, 30, 1, C("#8e8e9c"));
+                s.r(0, 1, 30, 1, C("#62626e"));
+                s.r(0, 2, 30, 1, C("#34343e"));
+                s.r(0, 28, 30, 2, C("#4e4e5a"));
+                for (int x = 3; x < 30; x += 6) {
+                    s.p(x, 1, "#c8c8d4");
+                }
+                for (int y = 12; y < 30; y += 9) {
+                    s.r(0, y, 2, 1, C("#6a6a76"));
+                    s.r(28, y, 2, 1, C("#6a6a76"));
+                }
+            } else if (kind == 1) { // cracks, a cobweb and a plank nailed across
+                int x = 9;
+                for (int y = 0; y < 12; y++) {
+                    x += (int) (Util.hash(y, 3) % 3) - 1;
+                    s.p(x, y, "#0e0808");
+                }
+                x = 22;
+                for (int y = 18; y < 30; y++) {
+                    x += (int) (Util.hash(y, 8) % 3) - 1;
+                    s.p(x, y, "#0e0808");
+                }
+                for (int i = 0; i < 6; i++) {
+                    s.p(27 - i, 3 + i, "#8a8494");
+                }
+                s.p(25, 3, "#6a6474");
+                s.p(27, 6, "#6a6474");
+                for (int k = 0; k <= 13; k++) {
+                    s.p(3 + k, 24 - k * 9 / 13, "#8f7a5e");
+                    s.p(3 + k, 25 - k * 9 / 13, "#5c4a38");
+                }
+                s.p(4, 24, "#d8d8e0");
+                s.p(15, 16, "#d8d8e0");
+            } else { // piles of books on top
+                int[][] st = {{3, 3}, {13, 2}, {21, 3}};
+                for (int[] q : st) {
+                    for (int k = 0; k < q[1]; k++) {
+                        int col = C(BC[(q[0] + k * 3) % 7]), w = 6 + (k + q[0]) % 2, y = up - 2 - k * 2, ox = k % 2;
+                        s.r(q[0] + ox, y, w, 1, col);
+                        s.r(q[0] + ox, y + 1, w, 1, Util.mix(col, 0xFF000000, .35));
+                        s.r(q[0] + ox + w - 1, y, 1, 2, C("#e8dcc0"));
+                    }
                 }
             }
             return s.img("#0e0804");
@@ -1027,20 +1155,58 @@ final class Sprites {
         });
     }
 
-    static BufferedImage lavaCrack(int n) {
-        return get("crack" + n, () -> {
-            int w = n * 16;
-            Spr s = new Spr(w, 10);
-            int e = C("#1c0e0a"), lv = C("#e0501a"), lv2 = C("#ffb040");
-            double y = 5;
+    /**
+     * level 5: a crack in the floor with lava glowing in it. It starts and ends as a hairline, zig-zags, and gapes open
+     * in the middle where the lava shows white-hot; thin dry cracks branch off it.
+     */
+    static BufferedImage lavaCrack(int n, int v) {
+        return get("crack" + n + "_" + v, () -> {
+            int w = n * 16, H = 18;
+            Spr s = new Spr(w, H);
+            Clusters.R R = Clusters.mkRng(n * 131 + v * 977 + 5);
+            double[] cy = new double[w], hw = new double[w];
+            double y = 9, slope = 0;
+            int seg = 0;
             for (int x = 0; x < w; x++) {
-                y = Util.clamp(y + ((Util.hash(x, n) % 3) - 1) * .7, 2, 7);
-                double hw = 1.6 + Math.sin(x * .35) * .8;
-                for (int yy = (int) Math.floor(y - hw - 1); yy <= Math.ceil(y + hw + 1); yy++) {
-                    s.p(x, yy, Math.abs(yy - y) > hw ? e : Math.abs(yy - y) < hw * .4 ? lv2 : lv);
+                if (seg-- <= 0) {
+                    seg = 2 + (int) (R.n() * 4);
+                    slope = (R.n() - .5) * 2.4;
+                    if (y < 6) {
+                        slope = Math.abs(slope);
+                    }
+                    if (y > 12) {
+                        slope = -Math.abs(slope);
+                    }
+                }
+                y = Util.clamp(y + slope, 4, 14);
+                cy[x] = y;
+                double env = Math.sin(x / (double) (w - 1) * Math.PI);
+                hw[x] = Math.max(0, env * (2.7 + 1.3 * Math.sin(x * .6 + v * 2)) - .6 + (R.n() - .5) * .9);
+            }
+            for (int b = 0; b < n + 2; b++) { // dry side cracks first, so the lava is painted over where they begin
+                double bx = 2 + R.n() * (w - 4), by = cy[(int) bx], dir = R.n() < .5 ? -1 : 1;
+                int len = 3 + (int) (R.n() * 6);
+                for (int k = 0; k < len; k++) {
+                    by += dir * (.6 + R.n() * .8);
+                    bx += (R.n() - .5) * 2.2;
+                    s.p(bx, by, k < 2 ? "#7a1e0e" : "#160806");
                 }
             }
-            return s.img("#0a0404");
+            for (int x = 0; x < w; x++) {
+                if (hw[x] < .7) { // the hairline ends
+                    s.p(x, cy[x], x % 3 == 0 ? "#a02a12" : "#160806");
+                    continue;
+                }
+                for (int yy = 0; yy < H; yy++) {
+                    double d = Math.abs(yy + .5 - cy[x]);
+                    if (d > hw[x] + 1) {
+                        continue;
+                    }
+                    double u = d / hw[x];
+                    s.p(x, yy, u > 1 ? "#1a0a06" : u > .72 ? "#c8361a" : u > .36 ? "#ff7a1e" : (x + yy) % 4 == 0 ? "#fff0a0" : "#ffd040");
+                }
+            }
+            return s.img("#120604");
         });
     }
 

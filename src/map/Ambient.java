@@ -219,7 +219,7 @@ final class Ambient {
                 }
                 for (int i = 0; i < 1 + big; i++) {
                     double[] s = spot(R, r, 2);
-                    if (s != null) { A a = new A("hcrab", s[0], s[1]); a.ph = R.n() * 6; a.dir = R.n() < .5 ? -1 : 1; a.ist = 0; a.t = R.n() * 3; a.r = r; amb.add(a); }
+                    if (s != null && !gm.solidMap(s[0], s[1], 7) && !ponds.inAny(s[0], s[1], 8)) { A a = new A("hcrab", s[0], s[1]); a.ph = R.n() * 6; a.dir = R.n() < .5 ? -1 : 1; a.ist = 0; a.t = R.n() * 3; a.r = r; amb.add(a); }
                 }
             } else if (li == 3) {
                 if (R.n() < .6) {
@@ -362,6 +362,7 @@ final class Ambient {
     }
 
     void update(double dt, double px, double py, double time) {
+        for (Clusters.Cl c : cl.list) if (c.shk > 0) c.shk = Math.max(0, c.shk - dt * 1.3);
         this.time = time;
         for (A a : amb) {
             if (Math.abs(a.x - px) > 760 || Math.abs(a.y - py) > 520) continue;
@@ -777,7 +778,7 @@ final class Ambient {
                 case "croc": drawCroc(M, a, time); break;
                 case "lpad": {
                     if (a.bob > 0) a.bob -= 1 / 60.0;
-                    double x = Math.round(a.x / 2) * 2, y = Math.round((a.y + (a.bob > 0 ? 2 : 0) + Math.sin(time * .8 + a.ph) * .8) / 2) * 2;
+                    double x = M.sn(a.x), y = M.sn((a.y + (a.bob > 0 ? 2 : 0) + Math.sin(time * .8 + a.ph) * .8));
                     M.dSn(lpad(a.v), x, y + 10);
                     break;
                 }
@@ -798,11 +799,11 @@ final class Ambient {
                 String c1 = f.c1 != null ? f.c1 : "#eef8dc", c2 = f.c2 != null ? f.c2 : "#a8c888";
                 for (int i = 0; i < 10; i++) {
                     double an = i / 10.0 * 6.283 + .3, r = 4 + k * 16, z = Math.sin(k * Math.PI) * (7 + (i % 3) * 2);
-                    M.bR(Math.round((f.x + Math.cos(an) * r) / 2) * 2, Math.round((f.y + Math.sin(an) * r * .6 - z) / 2) * 2, 1, 1, i % 2 == 1 ? c1 : c2);
+                    M.bR(M.sn((f.x + Math.cos(an) * r)), M.sn((f.y + Math.sin(an) * r * .6 - z)), 1, 1, i % 2 == 1 ? c1 : c2);
                 }
                 if (k < .45) {
                     int hgt = (int) Math.round((1 - k / .45) * 5);
-                    double bx = Math.round(f.x / 2) * 2, by = Math.round(f.y / 2) * 2;
+                    double bx = M.sn(f.x), by = M.sn(f.y);
                     for (int j = 0; j < hgt; j++) M.bR(bx, by - 2 * (j + 1), 1, 1, j % 2 == 1 ? c1 : c2);
                     M.bR(bx - 4, by - 2, 1, 1, c1);
                     M.bR(bx + 4, by - 2, 1, 1, c1);
@@ -812,7 +813,7 @@ final class Ambient {
     }
 
     private void drawCroc(MapRenderer M, A a, double time) {
-        double bx = Math.round(a.x / 2) * 2, by = Math.round(a.y / 2) * 2;
+        double bx = M.sn(a.x), by = M.sn(a.y);
         if (a.st.equals("under")) {
             if (Math.floorMod((long) Math.floor(time * 2.5 + a.ph), 4) == 0) { M.bR(bx, by, 1, 1, "#5a7a3a"); M.bR(bx + 6, by - 4, 1, 1, "#4a6a32"); }
             return;
@@ -852,7 +853,7 @@ final class Ambient {
     private static void F(Cv c, double x, double y, double w, double h, String col) { c.fillStyle(col); c.fillRect(x * 2, y * 2, w * 2, h * 2); }
 
     private void drawFrog(MapRenderer M, A a, double time) {
-        double x = Math.round(a.x / 2) * 2, y = Math.round(a.y / 2) * 2;
+        double x = M.sn(a.x), y = M.sn(a.y);
         if (a.st.equals("under")) return;
         if (a.st.equals("peek")) {
             M.bR(x - 4, y - 2, 2, 2, "#4a8a32"); M.bR(x + 2, y - 2, 2, 2, "#4a8a32"); M.bR(x - 4, y - 2, 1, 1, "#e8d040"); M.bR(x + 4, y - 2, 1, 1, "#e8d040"); M.bR(x - 6, y + 2, 7, 1, "#2e4a1c");
@@ -860,7 +861,7 @@ final class Ambient {
         }
         if (a.st.equals("jump")) {
             Lamps.shadow(M, a.x, a.y + 2, 7, 2.5, .28);
-            M.dSnF(frogJ(), x, Math.round((a.y - a.z) / 2) * 2 + 4, a.dir < 0);
+            M.dSnF(frogJ(), x, M.sn((a.y - a.z)) + 4, a.dir < 0);
             return;
         }
         boolean bl = Math.floorMod((long) Math.floor(time * .9 + a.ph), 7) == 0 && ((time * 6) % 1) < .3;
@@ -873,17 +874,17 @@ final class Ambient {
         double R1 = 40, R2 = 34;
         for (int i = 0; i < 64; i++) {
             double t = i / 64.0 * 6.283;
-            M.bR(Math.round((a.x + Math.cos(t) * R1) / 2) * 2, Math.round((a.y + Math.sin(t) * R1 * .62) / 2) * 2, 1, 1, c1);
-            if (i % 2 == 0) M.bR(Math.round((a.x + Math.cos(t) * R2) / 2) * 2, Math.round((a.y + Math.sin(t) * R2 * .62) / 2) * 2, 1, 1, c2);
+            M.bR(M.sn((a.x + Math.cos(t) * R1)), M.sn((a.y + Math.sin(t) * R1 * .62)), 1, 1, c1);
+            if (i % 2 == 0) M.bR(M.sn((a.x + Math.cos(t) * R2)), M.sn((a.y + Math.sin(t) * R2 * .62)), 1, 1, c2);
         }
         for (double o : new double[]{0, Math.PI}) for (int k = 0; k < 3; k++) {
             double t0 = o + time * .15 + k * 2.094, t1 = t0 + 2.094;
             double x0 = a.x + Math.cos(t0) * R2, y0 = a.y + Math.sin(t0) * R2 * .62, x1 = a.x + Math.cos(t1) * R2, y1 = a.y + Math.sin(t1) * R2 * .62;
-            for (int s = 0; s <= 14; s++) M.bR(Math.round((x0 + (x1 - x0) * s / 14) / 2) * 2, Math.round((y0 + (y1 - y0) * s / 14) / 2) * 2, 1, 1, c2);
+            for (int s = 0; s <= 14; s++) M.bR(M.sn((x0 + (x1 - x0) * s / 14)), M.sn((y0 + (y1 - y0) * s / 14)), 1, 1, c2);
         }
         for (int i = 0; i < 6; i++) {
             double t = i / 6.0 * 6.283 + time * .15;
-            M.bR(Math.round((a.x + Math.cos(t) * (R1 + 6)) / 2) * 2, Math.round((a.y + Math.sin(t) * (R1 + 6) * .62) / 2) * 2, 2, 2, c1);
+            M.bR(M.sn((a.x + Math.cos(t) * (R1 + 6))), M.sn((a.y + Math.sin(t) * (R1 + 6) * .62)), 2, 2, c1);
         }
     }
 
@@ -964,17 +965,17 @@ final class Ambient {
                 case "fcandle": {
                     double z = 18 + Math.sin(time * 1.4 + a.ph) * 4;
                     Lamps.shadow(M, a.x, a.y + 4, 4, 1.6, .22);
-                    Lamps.candle(M, a.x, Math.round((a.y - z) / 2) * 2, a.h, "#e8dcc0", a.ph, 0, time);
+                    Lamps.candle(M, a.x, M.sn((a.y - z)), a.h, "#e8dcc0", a.ph, 0, time);
                     break;
                 }
                 case "ffly": {
                     double b = .5 + .5 * Math.sin(time * 3 + a.ph * 4);
-                    if (b > .25) M.bR(Math.round(a.x / 2) * 2, Math.round(a.y / 2) * 2, 1, 1, b > .7 ? "#f8ffb0" : "#c8f060");
+                    if (b > .25) M.bR(M.sn(a.x), M.sn(a.y), 1, 1, b > .7 ? "#f8ffb0" : "#c8f060");
                     break;
                 }
                 case "jelly": {
                     double pu = Math.max(0, Math.sin(time * 2 + a.ph));
-                    double x = Math.round(a.x / 2) * 2, y = Math.round(a.y / 2) * 2;
+                    double x = M.sn(a.x), y = M.sn(a.y);
                     int w = 4 + (int) Math.round(pu), cc = Util.c(a.c);
                     M.bA(.85);
                     M.bR(x - w, y - 6, w, 1, Util.mix(cc, Util.c("#ffffff"), .35));
@@ -982,13 +983,13 @@ final class Ambient {
                     M.bR(x - (w + 2), y, w + 2, 1, Util.mix(cc, Util.c("#000000"), .25));
                     for (int i = 0; i < 4; i++) {
                         double tx = x - 6 + i * 4;
-                        for (int s = 1; s < 5; s++) M.bR(Math.round((tx + Math.sin(time * 3 + i + s * .8) * 2) / 2) * 2, (int) (y + s * 2 * 1.2), 1, 1, s > 3 ? Util.mix(cc, Util.c("#000000"), .3) : cc);
+                        for (int s = 1; s < 5; s++) M.bR(M.sn((tx + Math.sin(time * 3 + i + s * .8) * 2)), (int) (y + s * 2 * 1.2), 1, 1, s > 3 ? Util.mix(cc, Util.c("#000000"), .3) : cc);
                     }
                     M.bA(1);
                     break;
                 }
                 case "hcrab": {
-                    double x = Math.round(a.x / 2) * 2, y = Math.round(a.y / 2) * 2;
+                    double x = M.sn(a.x), y = M.sn(a.y);
                     if (a.ist == 0) {
                         int f = (int) (Math.floor(time * 8 + a.ph) % 2);
                         for (int s = -1; s <= 1; s += 2) { M.bR(x + s * 8, y + 2 * (f == 1 ? 1 : 2), 1, 1, "#c8452a"); M.bR(x + s * 6, y + 2 * (f == 1 ? 2 : 1), 1, 1, "#c8452a"); }
@@ -1021,7 +1022,7 @@ final class Ambient {
                     double hop = Math.abs(Math.sin(time * 4 + a.ph)) * 10;
                     Lamps.shadow(M, a.x, a.y + 6, 6, 2, .25);
                     Lamps.flame(M, a.x, a.y + 4 - hop, 8, 13, 4, a.ph, 9, time);
-                    double ex = Math.round(a.x / 2) * 2, ey = Math.round((a.y - 8 - hop) / 2) * 2;
+                    double ex = M.sn(a.x), ey = M.sn((a.y - 8 - hop));
                     M.bR(ex - 4, ey, 1, 1, "#2a0a04"); M.bR(ex + 2, ey, 1, 1, "#2a0a04");
                     break;
                 }
@@ -1032,7 +1033,7 @@ final class Ambient {
         if (li == 4) for (double[] e : emb) {
             if (!M.inViewW(e[0], e[1], 10)) continue;
             double k = e[2] / e[3];
-            M.bR(Math.round(e[0] / 2) * 2, Math.round(e[1] / 2) * 2, 1, 1, k < .4 ? "#ffd060" : k < .75 ? "#ff8a20" : "#a02a0a");
+            M.bR(M.sn(e[0]), M.sn(e[1]), 1, 1, k < .4 ? "#ffd060" : k < .75 ? "#ff8a20" : "#a02a0a");
         }
     }
 
@@ -1051,12 +1052,12 @@ final class Ambient {
     }
 
     private void drawSpellbook(MapRenderer M, A a, double time) {
-        double z = 10 + Math.sin(time * 1.6 + a.ph) * 4, x = Math.round(a.x / 2) * 2, y = Math.round((a.y - z) / 2) * 2;
+        double z = 10 + Math.sin(time * 1.6 + a.ph) * 4, x = M.sn(a.x), y = M.sn((a.y - z));
         Lamps.shadow(M, a.x, a.y + 6, 9, 3, .25);
         M.bR(x - 10, y, 10, 1, "#6a2a8a"); M.bR(x - 10, y - 8, 1, 5, "#6a2a8a"); M.bR(x + 8, y - 8, 1, 5, "#6a2a8a"); M.bR(x - 8, y - 8, 4, 4, "#e8dcc0"); M.bR(x, y - 8, 4, 4, "#d8ccb0"); M.bR(x - 2, y - 8, 1, 4, "#8a6a4a");
         for (int i = 0; i < 3; i++) { M.bR(x - 6, y - 2 * (3 - i), 3, 1, "#8a7a6a"); M.bR(x + 2, y - 2 * (3 - i), 3, 1, "#8a7a6a"); }
         double f = (time * 1.8 + a.ph) % 1, px = x - 8 + f * 16, ph = Math.sin(f * Math.PI) * 8;
-        M.bR(Math.round(px / 2) * 2, Math.round((y - 8 - ph) / 2) * 2, 1, 4, "#fff4d8");
+        M.bR(M.sn(px), M.sn((y - 8 - ph)), 1, 4, "#fff4d8");
         if (((int) (time * 5 + a.ph)) % 3 == 0) M.bR((int) (x + rr(-12, 12)), y - 2 * (6 + (int) (rnd.nextDouble() * 4)), 1, 1, "#e0c0ff");
     }
 
@@ -1106,6 +1107,14 @@ final class Ambient {
 
     /** a bullet hit an obstacle bed (inner wall) at tile (tx, ty), map point (bx, by) */
     void reefHit(int tx, int ty, double bx, double by) {
+        int ck = cl.id[L.idx(tx, ty)];
+        if (ck >= 0) {
+            Clusters.Cl c = cl.list.get(ck);
+            if ("bam".equals(c.kind) || "kelp".equals(c.kind)) {
+                c.shk = Math.max(c.shk, .75);
+                c.shx = tx;
+            }
+        }
         if (li == 1) { // overgrown castle: leaves fall off the hedge
             if (rnd.nextDouble() < .6) gm.burst(bx, by - 6, new String[]{"#6aa83a", "#4e8232", "#2f6a38", "#9BC46A"}, 3, 50, .2);
             return;
@@ -1275,7 +1284,7 @@ final class Ambient {
         for (double[] f : ink) {
             if (!M.inViewW(f[0], f[1], 20)) continue;
             int s = (int) Math.max(1, Math.round(3 * (1 - f[2] / f[3]) + 1));
-            M.bR(Math.round(f[0] / 2) * 2, Math.round((f[1] - f[2] * 6) / 2) * 2, s, s, f[2] / f[3] < .5 ? "#1a1020" : "#2e2440");
+            M.bR(M.sn(f[0]), M.sn((f[1] - f[2] * 6)), s, s, f[2] / f[3] < .5 ? "#1a1020" : "#2e2440");
         }
     }
 }

@@ -124,7 +124,7 @@ public class BringerOfDeath extends Monster {
     private static final long SPELL_FRAME_MS = 70;   // 16 frame = 1120ms
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     private boolean facingLeft = false;
 
@@ -160,7 +160,7 @@ public class BringerOfDeath extends Monster {
 
     private boolean casting = false;
     private long castStartTime = 0;
-    private long lastCastEndTime = System.currentTimeMillis();
+    private long lastCastEndTime = now();
 
     private boolean vanished = false;         // đang biến mất (ẩn)
     private boolean empoweredNextHit = false; // đòn kế tiếp có choáng + tăng dame
@@ -517,7 +517,7 @@ public class BringerOfDeath extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -541,7 +541,7 @@ public class BringerOfDeath extends Monster {
 
         int side = currentSide();
 
-        long now = System.currentTimeMillis();
+        long now = now();
         long elapsed = now - stateStartTime;
 
         // Đang Cast (không áp dụng khi bị đánh / chết)
@@ -645,7 +645,7 @@ public class BringerOfDeath extends Monster {
 
     private void cancelCast() {
         casting = false;
-        lastCastEndTime = System.currentTimeMillis();
+        lastCastEndTime = now();
     }
 
     // Spell kết thúc: quái hiện lại tại vị trí cổng
@@ -722,7 +722,7 @@ public class BringerOfDeath extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Spell chạy độc lập với quái
         updateSpells(now);
@@ -836,7 +836,7 @@ public class BringerOfDeath extends Monster {
 
     private void drawSpells(Graphics2D g2) {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         for (Spell s : spells) {
 
@@ -873,7 +873,7 @@ public class BringerOfDeath extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;

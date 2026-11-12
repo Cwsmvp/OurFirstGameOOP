@@ -234,7 +234,7 @@ public class Centaur extends Monster {
     private MonsterState lastState = MonsterState.IDLE;
 
     private long stateStartTime =
-            System.currentTimeMillis();
+            now();
 
     // Sprite gốc quay sang trái
     private boolean facingLeft = true;
@@ -447,7 +447,7 @@ public class Centaur extends Monster {
             lastState = state;
 
             stateStartTime =
-                    System.currentTimeMillis();
+                    now();
         }
     }
 
@@ -667,7 +667,7 @@ public class Centaur extends Monster {
     @Override
     protected void onAttackPerformed() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         lastHitTime = now;
 
@@ -719,7 +719,7 @@ public class Centaur extends Monster {
         }
 
         long elapsed =
-                System.currentTimeMillis() - knockbackStartTime;
+                now() - knockbackStartTime;
 
         double progress =
                 Math.min(1.0, (double) elapsed / PUSH_KNOCKBACK_MS);
@@ -880,7 +880,7 @@ public class Centaur extends Monster {
         }
 
         long now =
-                System.currentTimeMillis();
+                now();
 
         if (state == MonsterState.DEAD) {
 

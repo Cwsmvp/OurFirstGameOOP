@@ -87,7 +87,7 @@ public class Slime extends Monster {
     private static final long BLINK_TIME_MS = 500;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // Slime đang nhìn sang trái hay phải (chỉ dùng khi FLIP_TO_FACE_PLAYER = true)
     private boolean facingLeft = true;
@@ -382,7 +382,7 @@ public class Slime extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -391,7 +391,7 @@ public class Slime extends Monster {
         // Sprite gốc quay trái nên nhìn sang phải thì dùng bản lật ngang
         int side = (FLIP_TO_FACE_PLAYER && !facingLeft) ? SIDE_FLIPPED : SIDE_NORMAL;
 
-        long now = System.currentTimeMillis();
+        long now = now();
         long elapsed = now - stateStartTime;
 
         switch (state) {
@@ -495,7 +495,7 @@ public class Slime extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;

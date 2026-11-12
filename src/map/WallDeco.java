@@ -76,7 +76,7 @@ final class WallDeco {
                 int kb = k + L.W;
                 if (L.doorOf[kb] >= 0 || L.doorOf[kb - 1] >= 0 || L.doorOf[kb + 1] >= 0) continue;
                 long m = Util.hash(x, y) % 17;
-                if (L.cwall[k] != 0) {
+                if (L.cwall[k] != 0 && li != 1 && li != 3 && li != 4) { // levels 2, 4 and 5 dress their corridor walls themselves (CorrDeco)
                     if (m == 0) wdeco.add(new WD("ban", x * T, y * T));
                     else if (m == 8) wdeco.add(new WD(li == 2 ? "port" : "slit", x * T, y * T));
                 }

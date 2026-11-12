@@ -138,6 +138,34 @@ final class Lamps {
         candle(M, l.x, l.y - 8, 7, "#d9cfb4", l.f + 2, 0, time);
     }
 
+    private static BufferedImage lantern() {
+        return SPR.computeIfAbsent("wlan", k -> rows(new String[]{"..k..", ".kkk.", "khgdk", "kh.dk", "kh.dk", "khgdk", ".kkk.", "..k.."},
+                pal('k', "#2a2230", 'h', "#b884e8", 'g', "#7a3ab0", 'd', "#4a1a78"), "#0e0814"));
+    }
+
+    /** level 4 corridor: a witch-fire lantern hanging from a crooked iron post, swaying a little, with motes drifting up */
+    static void wisp(MapRenderer M, Level.Light l, double time) {
+        shadow(M, l.x, l.y + 4, 7, 2.5, .32);
+        int dir = l.n == 0 ? 1 : -1;
+        double fx = Math.round(l.x / 2) * 2, top = l.y - 34;
+        M.bR(fx - 4, l.y + 2, 5, 1, "#140e18"); // foot
+        M.bR(fx - 2, l.y, 3, 1, "#2a2232");
+        M.bR(fx - 2, top, 1, 18, "#140e18"); // post with a lit edge
+        M.bR(fx, top, 1, 18, "#4a3e5c");
+        M.bR(fx + 2, top, 1, 18, "#140e18");
+        M.bR(fx + (dir < 0 ? -6 : 0), top - 2, 4, 1, "#140e18"); // arm
+        M.bR(fx + (dir < 0 ? -6 : 0), top, 4, 1, "#4a3e5c");
+        M.bR(fx + dir * 6, top + 2, 1, 1, "#5a4e6e");
+        double hx = fx + dir * 6 + 1, sw = Math.sin(time * 1.7 + l.f) * 1.6 + Math.sin(time * 3.1 + l.f * 2) * .5;
+        double lx = hx + sw, ly = top + 22;
+        M.dS(lantern(), lx, ly, .5, 1, 1, false);
+        flame(M, lx, ly - 5, 3, 5, 5, l.f, 10, time);
+        for (int i = 0; i < 3; i++) { // motes rising from the lantern
+            double ph = (time * .45 + i / 3.0 + l.f * .1) % 1, mx = lx + Math.sin(time * 1.3 + i * 2.1 + l.f) * (4 + ph * 6), my = ly - 10 - ph * 26;
+            M.hRa(mx, my, 2, 2, i == 1 ? "#f0d0ff" : "#c080ff", (1 - ph) * .85);
+        }
+    }
+
     static void jelly(MapRenderer M, Level.Light l, double time) {
         String col = String.format("#%06x", l.c & 0xFFFFFF);
         Cv c = M.lowBegin(l.x - 14, l.y - 34, 15, 22);

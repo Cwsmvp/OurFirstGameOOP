@@ -30,6 +30,8 @@ import java.util.Random;
 public final class GameMap {
     /** Number of levels (0..4). */
     public static final int LEVELS = 5;
+    /** The signs of {@link #drawStatusIcon}: a spinning swirl with stars (stunned), lightning round the body, a purple drop (poisoned). */
+    public static final int ICON_DIZZY = 0, ICON_SHOCK = 1, ICON_POISON = 2;
 
     private static final double T = Level.T;
     private static final String[] TYPE_VN = {"lobby", "Sảnh", "small", "Phòng nhỏ", "medium", "Phòng vừa", "large", "Phòng lớn",
@@ -45,6 +47,8 @@ public final class GameMap {
     private int li;
     private long seed;
     private double time;
+    /** camera shake strength (web shake): explosions, cannon shots, slamming doors, the level 5 roar */
+    private double shake;
     private double px, py;
     private boolean autoClear = true, noclip, darkness = true;
     boolean noFog;
@@ -52,6 +56,29 @@ public final class GameMap {
     private final List<Fx> fx = new ArrayList<>();
     private final List<Bit> bits = new ArrayList<>();
     private final List<Hot> lava = new ArrayList<>();
+    /** what TNT barrels do when they go off: one kind of surprise per level */
+    private BarrelFx bfx;
+    /** loose things on the floor that can be kicked and shot about: sweets, bones, books */
+    private Loose loose = new Loose();
+    /** how fast the player moves (map units a second), measured from one update to the next */
+    private double pvx, pvy;
+    /** the last few bullet positions {x, y, time, dx, dy}: this is how the map learns which way each bullet flies */
+    private final double[][] trk = new double[40][];
+    /** the direction of the blow that is being dealt right now (a unit vector; 0, 0 = from all sides) */
+    private double blowX, blowY;
+    /** seconds left of each sign over the player (ICON_...), and the stun that follows when the lightning lets go */
+    private final double[] icon = new double[3];
+    private double shockStun;
+    private String shockSrc;
+    private boolean statusIcons = true;
+    /** sounds: on/off, loudness, when each one last played; sndLog (when not null) records them for the demo videos */
+    private boolean soundOn = true;
+    private double soundVol = .8;
+    private final java.util.HashMap<String, Double> sndT = new java.util.HashMap<>();
+    List<Object[]> sndLog;
+    private double[] gateTg, gateFl;
+    private boolean[] towerCloud;
+    private double playerH = -1;
 
     /** A map with 48 pixel tiles, starting on level 1. */
     public GameMap() {
@@ -95,10 +122,25 @@ public final class GameMap {
         this.seed = seed;
         L = LevelGen.generate(level, seed + level * 7919L);
         R = new MapRenderer(L, this);
+        bfx = new BarrelFx(L, this);
         grid = null;
         fx.clear();
         bits.clear();
         lava.clear();
+        loose = new Loose();
+        for (Prop p : new ArrayList<>(L.props)) { // books on the floor are loose things: they slide when kicked or shot
+            if (p.kind.equals("book")) {
+                L.props.remove(p);
+                loose.add(Loose.BOOK, p.v, p.x, p.y, 0, 0).vz = 0;
+            }
+        }
+        java.util.Arrays.fill(trk, null);
+        pvx = pvy = blowX = blowY = 0;
+        icon[0] = icon[1] = icon[2] = shockStun = 0;
+        gateTg = new double[R.gates.list.size()];
+        gateFl = new double[R.gates.list.size()];
+        towerCloud = new boolean[L.towers.size()];
+        sndT.clear();
         hazardCd = poisonCd = slowCd = 0;
         lavaT = 0;
         px = L.spawnX;
@@ -126,6 +168,60 @@ public final class GameMap {
     /** When false the whole map is visible from the start (handy for testing). Default true. */
     public void setFog(boolean on) {
         noFog = !on;
+    }
+
+    /** the fog of the map is shown (darkness on and fog on) */
+    boolean fogOn() {
+        return darkness && !noFog;
+    }
+
+    /**
+     * The map draws its own signs over the player (dizzy swirl, lightning, purple drop) at the start of
+     * {@link #drawOverlay}. Turn this off if the character team draws them itself. Default on.
+     */
+    public void setStatusIcons(boolean on) {
+        statusIcons = on;
+    }
+
+    /** How tall the player's picture is, in pixels (the signs float just above it). Default: one tile. */
+    public void setPlayerHeight(double pixels) {
+        playerH = pixels;
+    }
+
+    /** Seconds left of one of the map's signs over the player (ICON_DIZZY, ICON_SHOCK, ICON_POISON); 0 = not shown. */
+    public double getPlayerStatus(int icon) {
+        return icon >= 0 && icon < this.icon.length ? this.icon[icon] : 0;
+    }
+
+    /**
+     * Draw one of the map's signs over a character (for the monster team: after a {@link MapHooks#stunMonstersInRadius}
+     * call, or over a poisoned monster). Call it after drawing the character, with the same camera as {@link #draw}.
+     *
+     * @param icon    ICON_DIZZY, ICON_SHOCK or ICON_POISON
+     * @param centerX the character's centre, in pixels
+     * @param height  the character's height in pixels (the sign floats just above the head)
+     * @param id      any number that differs from one character to the next, so their signs do not move in step
+     */
+    public void drawStatusIcon(Graphics2D g, double camX, double camY, int icon, double centerX, double centerY, double height, int id) {
+        R.begin(g, camX / s, camY / s, s, 0, 0);
+        Status.draw(R, icon, centerX / s, centerY / s, height / s, time, id);
+    }
+
+    /**
+     * The map's own sounds (doors, bullets striking things, breaking props, every barrel, the Count's laser, stuns...),
+     * made in code, louder the nearer they are to the player. Default on. Without a sound device the map stays silent.
+     */
+    public void setSoundEnabled(boolean on) {
+        soundOn = on;
+    }
+
+    public boolean isSoundEnabled() {
+        return soundOn;
+    }
+
+    /** Loudness of the map's sounds, 0..1 (default 0.8). */
+    public void setSoundVolume(double v) {
+        soundVol = Util.clamp(v, 0, 1);
     }
 
     /** Test mode: rooms never start a fight and map hazards never hurt. Walking through walls is up to the caller. */
@@ -175,6 +271,19 @@ public final class GameMap {
         return L.spawnX * s;
     }
 
+    /**
+     * Camera shake, like the web demo: add these to camX / camY before drawing (pixels; 0 when nothing shakes).
+     * It shakes when a TNT barrel or cannonball blows up, a cannon fires, a door slams near the player, and when the
+     * level 5 boss roars. Only the game's camera can shake, so the map just says by how much.
+     */
+    public double getShakeX() {
+        return shake > 0 ? (rnd.nextDouble() - .5) * shake * 14 * s : 0;
+    }
+
+    public double getShakeY() {
+        return shake > 0 ? (rnd.nextDouble() - .5) * shake * 14 * s : 0;
+    }
+
     public double getSpawnY() {
         return L.spawnY * s;
     }
@@ -194,7 +303,7 @@ public final class GameMap {
         return roomAtMap(px, py);
     }
 
-    /** The room being fought right now (its exits are locked), or null. */
+    /** The room being fought right now (its monsters should be alive and its doors are sealed), or null. */
     public Room getActiveRoom() {
         for (Room r : L.rooms) {
             if ("combat".equals(r.state)) {
@@ -334,7 +443,7 @@ public final class GameMap {
     public boolean blocksBullet(double x, double y) {
         double mx = x / s, my = y / s;
         int tx = (int) Math.floor(mx / T), ty = (int) Math.floor(my / T);
-        if (bulletWall(tx, ty)) {
+        if (bulletWall(tx, ty) || doorStops(mx, my)) {
             return true;
         }
         for (Prop p : L.props) {
@@ -353,27 +462,114 @@ public final class GameMap {
     /**
      * Call this for a bullet at every step of its flight (steps of at most about 8 pixels). Returns true if the
      * bullet hit something and should be removed. Pots, crates, barrels, towers... take the damage and may break.
-     * Shoot-through obstacles (fences, thorn bushes, vines, bookshelves) let bullets pass.
+     * Shoot-through obstacles (fences, thorn bushes, vines) let bullets pass. Level 4 bookshelves stop bullets:
+     * half never change, a quarter break after several shots, a quarter throw their books out.
+     *
+     * <p>The doors between rooms and corridors stop every bullet, open or not: nobody shoots from a corridor into a
+     * room or back. (Only while the player stands right under a door do bullets pass that one door.) Loose things on
+     * the floor (sweets, bone pieces, books, rubble) are swept along the bullet's path and do not stop it.</p>
      */
     public boolean hitByBullet(double x, double y, int damage) {
         double mx = x / s, my = y / s;
+        double[] d = bulletDir(mx, my);
+        return bulletAt(mx, my, damage, d[3], d[4], d);
+    }
+
+    /**
+     * The same, for callers that know which way the bullet flies (dirX, dirY: any length). Loose things then fly off
+     * exactly along the bullet's path; without it the map works the direction out from the bullet's last positions.
+     */
+    public boolean hitByBullet(double x, double y, int damage, double dirX, double dirY) {
+        double n = Math.hypot(dirX, dirY);
+        return bulletAt(x / s, y / s, damage, n > 1e-9 ? dirX / n : 0, n > 1e-9 ? dirY / n : 0, null);
+    }
+
+    /** which way the bullet at this map point flies: finds its last position among the bullets seen a moment ago */
+    private double[] bulletDir(double mx, double my) {
+        int best = -1, old = 0;
+        double bd = 24 * 24;
+        for (int i = 0; i < trk.length; i++) {
+            double[] t = trk[i];
+            if (t == null || time - t[2] > .12) {
+                old = i;
+                trk[i] = null;
+                continue;
+            }
+            if (trk[old] != null && t[2] < trk[old][2]) {
+                old = i;
+            }
+            double q = sq(t[0] - mx) + sq(t[1] - my);
+            if (q < bd) {
+                bd = q;
+                best = i;
+            }
+        }
+        if (best < 0) {
+            return trk[old] = new double[]{mx, my, time, 0, 0};
+        }
+        double[] t = trk[best];
+        double dx = mx - t[0], dy = my - t[1], n = Math.hypot(dx, dy);
+        if (n > .8) {
+            t[3] = dx / n;
+            t[4] = dy / n;
+            t[0] = mx;
+            t[1] = my;
+        }
+        t[2] = time;
+        return t;
+    }
+
+    /** true if this map point lies on the slab line of a door the player is not standing under */
+    private boolean doorStops(double mx, double my) {
+        Gates.Gate g = R.gates.at(mx, my);
+        return g != null && (g.r.isLocked() || R.gates.at(px, py) != g);
+    }
+
+    private boolean bulletAt(double mx, double my, int damage, double dx, double dy, double[] track) {
+        boolean hit = bulletHits(mx, my, damage, dx, dy);
+        if (hit && track != null) {
+            track[2] = -9; // this bullet is gone
+        }
+        blowX = blowY = 0;
+        return hit;
+    }
+
+    private boolean bulletHits(double mx, double my, int damage, double dx, double dy) {
         int tx = (int) Math.floor(mx / T), ty = (int) Math.floor(my / T);
+        blowX = dx;
+        blowY = dy;
         if (bulletWall(tx, ty)) {
             if (L.inner(tx, ty)) {
                 R.amb.reefHit(tx, ty, mx, my); // level 2 hedges drop leaves, level 3 reefs let out a critter
+                R.shelves.hit(tx, ty, mx, my, damage); // level 4 bookshelves: some crack and break, some throw books out
             }
             if (L.tileAt(tx, ty) == Level.WALL && !L.inner(tx, ty)) {
                 WallDeco.Trophy t = R.wd.hit(mx, my); // a trophy on the wall swings, and hangs crooked after 3 hits
                 if (t != null) {
                     burst(t.x + (rnd.nextDouble() * 16 - 8), t.y + (rnd.nextDouble() * 14 - 6), R.wd.hitCols(t), 4, 90, .4);
+                    snd("clank", t.x, t.y);
                 }
             }
             spark(mx, my);
+            snd(!L.inner(tx, ty) ? "hit_wall" : li == 3 ? "hit_wood" : li == 1 ? "hit_leaf" : li == 2 ? "hit_stone" : "hit_stone", mx, my);
+            if (L.inner(tx, ty) && (li == 1 || li == 2)) {
+                snd(li == 1 ? "rustle" : "bubbles", mx, my);
+            }
             return true;
         }
+        if (doorStops(mx, my)) { // the door between a room and a corridor: nothing is shot through it
+            spark(mx, my);
+            burst(mx, my, new String[]{Gates.GST[li][0], Gates.GST[li][1]}, 2, 70, .3);
+            snd("hit_door", mx, my);
+            return true;
+        }
+        sweep(mx, my, dx, dy);
         for (Prop p : new ArrayList<>(L.props)) {
             if (sq(mx - p.x) + sq(my - p.y) < sq(p.r + 3)) {
                 if (p.thru) {
+                    if (lead(p).shake <= 0 && "leaf".equals(p.d.mat)) {
+                        snd("rustle", mx, my);
+                    }
                     lead(p).shake = Math.max(lead(p).shake, .15);
                     continue;
                 }
@@ -381,6 +577,9 @@ public final class GameMap {
                     poke(p);
                 } else {
                     damageProp(p, damage);
+                }
+                if (L.props.contains(p)) {
+                    snd("hit_" + p.d.mat, mx, my);
                 }
                 spark(mx, my);
                 return true;
@@ -390,10 +589,12 @@ public final class GameMap {
             if (sq(mx - t.x) + sq(my - t.y) < sq(t.r + 3)) {
                 damageTower(t, damage);
                 spark(mx, my);
+                snd("hit_stone", mx, my);
                 return true;
             }
         }
         if (R.amb.bullet(mx, my)) { // level 3 crabs flip over (and stop the bullet); level 2 frogs and crocodiles hide
+            snd(li == 2 ? "crab" : "frog", mx, my);
             spark(mx, my);
             return true;
         }
@@ -404,6 +605,7 @@ public final class GameMap {
     public void damageArea(double x, double y, double radius, int damage) {
         double mx = x / s, my = y / s, mr = radius / s;
         R.amb.blast(mx, my, mr);
+        R.shelves.blast(mx, my, mr, damage);
         for (Prop p : new ArrayList<>(L.props)) {
             if (L.props.contains(p) && Math.hypot(p.x - mx, p.y - my) < mr + p.r) {
                 damageProp(p, damage);
@@ -416,15 +618,17 @@ public final class GameMap {
         }
     }
 
-    /** A weapon's damage shape in game pixels; keeps the map independent of combat classes. */
+    /** A weapon hitbox in game pixels; keeps map cover independent from combat classes. */
     @FunctionalInterface
     public interface DamageArea {
         boolean intersects(double x, double y, double radius);
     }
 
-    /** Apply a melee hitbox to breakable cover without approximating it by a larger circle. */
+    /** Apply a melee hitbox to breakable props and towers without approximating it by a circle. */
     public void damageArea(DamageArea area, int damage) {
-        if (damage <= 0) return;
+        if (damage <= 0) {
+            return;
+        }
         for (Prop p : new ArrayList<>(L.props)) {
             if (L.props.contains(p) && area.intersects(p.x * s, p.y * s, p.r * s)) {
                 damageProp(p, damage);
@@ -437,12 +641,44 @@ public final class GameMap {
         }
     }
 
-    private boolean bulletWall(int tx, int ty) {
-        if (L.doorLocked(tx, ty)) return true;
-        int t = L.tileAt(tx, ty);
-        if (t == Level.WALL && li == 3 && L.inner(tx, ty)) {
-            return false; // level 4 bookshelves: bullets fly through
+    /** a bullet passes this map point: the loose things lying near its path fly off along it */
+    private void sweep(double mx, double my, double dx, double dy) {
+        loose.bullet(mx, my, dx, dy);
+        for (Bit d : bits) {
+            if (d.temp || sq(d.x - mx) + sq(d.y - my) > 8 * 8 || Math.abs(d.vx) + Math.abs(d.vy) > 60) {
+                continue;
+            }
+            double a = dx == 0 && dy == 0 ? Math.atan2(d.y - my, d.x - mx) + (rnd.nextDouble() - .5) : Math.atan2(dy, dx) + (rnd.nextDouble() - .5) * 1.6;
+            double v = 140 + rnd.nextDouble() * 160;
+            d.vx = Math.cos(a) * v;
+            d.vy = Math.sin(a) * v;
+            looseSndAt(0, d.x, d.y);
         }
+        looseSounds();
+    }
+
+    /** the rattle of loose things that were just moved (not more than a few times a second) */
+    private void looseSounds() {
+        for (int k = 1; k < loose.moved.length; k++) {
+            if (loose.moved[k] > 0) {
+                looseSndAt(k, loose.movedX, loose.movedY);
+                loose.moved[k] = 0;
+            }
+        }
+    }
+
+    private final double[] looseT = new double[4];
+
+    private void looseSndAt(int kind, double x, double y) {
+        if (time - looseT[kind] < .09) {
+            return;
+        }
+        looseT[kind] = time;
+        snd(kind == Loose.CANDY ? "candy" : kind == Loose.BONE ? "bones" : kind == Loose.BOOK ? "book" : "debris", x, y);
+    }
+
+    private boolean bulletWall(int tx, int ty) {
+        int t = L.tileAt(tx, ty);
         return t == Level.WALL || t == Level.VOID;
     }
 
@@ -459,6 +695,11 @@ public final class GameMap {
             return;
         }
         if (R.cur.poke(ld)) { // dracula, clam, cannon, mermaid... (Curios)
+            return;
+        }
+        if (ld.kind.equals("shelf")) { // level 4 wall shelves: the overstuffed ones throw books out
+            R.shelves.propHit(ld);
+            ld.shake = .2;
             return;
         }
         if (ld.kind.equals("anvil")) {
@@ -487,6 +728,9 @@ public final class GameMap {
         }
         p.hp -= n;
         p.hit = .15;
+        if (p.kind.equals("shelf")) {
+            R.shelves.propHit(p);
+        }
         if (p.hp > 0) {
             return;
         }
@@ -494,14 +738,25 @@ public final class GameMap {
         grid = null;
         String[] deb = p.kind.equals("xbarrel") ? new String[]{Sprites.XBB[li][0], Sprites.XBB[li][1], Sprites.XBB[li][5]} : p.d.deb;
         boolean stone = "stone".equals(p.d.mat);
+        boolean bone = p.kind.equals("bonepile");
         if (deb.length > 0) {
-            burst(p.x, p.y, deb, stone ? 18 : 5 + rnd.nextInt(5), stone ? 220 : 170, 0);
+            burst(p.x, p.y, deb, bone ? 4 : stone ? 18 : 5 + rnd.nextInt(5), stone ? 220 : 170, 0);
         }
-        if (p.kind.equals("pumpkin") || p.kind.equals("pumpkinS")) {
-            burst(p.x, p.y, new String[]{"#e84a5f", "#f6c445", "#7bd389", "#5aa9e6", "#c77dff", "#ff8c42", "#f1f1f1"}, 14 + rnd.nextInt(7), 260, 0);
+        if (p.kind.equals("pumpkin") || p.kind.equals("pumpkinS")) { // the sweets inside spill out over the floor
+            loose.scatter(Loose.CANDY, p.kind.equals("pumpkin") ? 9 + rnd.nextInt(4) : 5 + rnd.nextInt(3), p.x, p.y, blowX, blowY, 150);
+            snd("candy", p.x, p.y);
         }
+        if (bone) { // the pile falls apart: the skull, the long bones, ribs and bits
+            loose.add(Loose.BONE, 0, p.x, p.y - 2, blowX * 120 + (rnd.nextDouble() - .5) * 120, blowY * 120 + (rnd.nextDouble() - .5) * 120);
+            for (int i = 0; i < 6 + rnd.nextInt(3); i++) {
+                double a = rnd.nextDouble() * 6.283, v = 60 + rnd.nextDouble() * 110;
+                loose.add(Loose.BONE, 1 + rnd.nextInt(Loose.KINDS[Loose.BONE] - 1), p.x + Math.cos(a) * 4, p.y + Math.sin(a) * 3, Math.cos(a) * v + blowX * 110, Math.sin(a) * v + blowY * 110);
+            }
+        }
+        snd("break_" + p.d.mat, p.x, p.y);
         if (p.kind.equals("shelf")) {
             burst(p.x, p.y + 4, new String[]{"#8a2a2a", "#2a4a7a", "#c9a55a", "#3D6B35", "#6a3a7a", "#a86a2a"}, 6 + rnd.nextInt(4), 200, 0);
+            R.shelves.propBroken(p);
         }
         R.decals.stain(p.kind, p.x, p.y);
         hooks.onPropBreak(p.kind, p.x * s, p.y * s);
@@ -514,6 +769,11 @@ public final class GameMap {
 
     MapRenderer R() {
         return R;
+    }
+
+    /** the map's own clock (seconds) */
+    double timeMap() {
+        return time;
     }
 
     void damagePropMap(Prop p, double n) {
@@ -530,6 +790,52 @@ public final class GameMap {
         R.amb.reefHit(tx, ty, x, y);
     }
 
+    void addShake(double v) {
+        shake = Math.max(shake, v);
+    }
+
+    /** level 4: a book that fell out of a shelf comes to rest as a real floor book (false if the spot is taken) */
+    boolean addFloorBook(double x, double y, int v) {
+        if (L.tileAt((int) Math.floor(x / T), (int) Math.floor(y / T)) != Level.FLOOR) {
+            return false;
+        }
+        loose.add(Loose.BOOK, v, x, y, 0, 0).vz = 0;
+        snd("book", x, y);
+        return true;
+    }
+
+    /** a sound of the map at this map point: louder the nearer it is to the player, silent beyond about 15 tiles */
+    void snd(String id, double x, double y) {
+        if (!soundOn || soundVol <= 0) {
+            return;
+        }
+        double d = Math.hypot(x - px, y - py), v = soundVol * Math.pow(Math.max(0, 1 - d / 480), 1.4);
+        if (v < .02) {
+            return;
+        }
+        Double last = sndT.get(id);
+        if (last != null && time - last < .045 && time >= last) {
+            return; // the same sound twice in the same instant only sounds louder
+        }
+        sndT.put(id, time);
+        if (sndLog != null) {
+            sndLog.add(new Object[]{time, id, v});
+            return;
+        }
+        Sfx.play(id, v);
+    }
+
+    /** level 4: an old bookshelf came down at this map point */
+    void shelfBroken(double x, double y) {
+        addShake(.22);
+        snd("shelf_crash", x, y);
+        hooks.onPropBreak("bookshelf", x * s, y * s);
+    }
+
+    void msgMap(String t) {
+        msg(t);
+    }
+
     void cannonHitsPlayer() {
         if (!noclip) {
             hooks.damagePlayer(1, "cannonball");
@@ -538,6 +844,7 @@ public final class GameMap {
 
     /** a small map blast (cannonball): monsters take 1, fragile props nearby break, others shake */
     void mapBlast(double x, double y, double r, Prop src) {
+        snd("pop", x, y);
         hooks.onExplosion(x * s, y * s, r * s, "cannonball");
         hooks.damageMonstersInRadius(x * s, y * s, r * s, 1, "cannonball");
         R.amb.blast(x, y, r);
@@ -558,34 +865,216 @@ public final class GameMap {
         t.hit = .15;
         if (t.hp <= 0) {
             L.towers.remove(t);
+            snd("break_stone", t.x, t.y);
             burst(t.x, t.y, new String[]{"#453d52", "#8A3FC7", "#B65BD9"}, 14, 200, 0);
             msg("Đã phá tháp độc");
         }
     }
 
-    /** TNT barrel: an explosion in the level's own style, plus the level's side effect. */
+    /**
+     * A TNT barrel went off. What it does depends on its kind ({@link BarrelFx#variant}, shown on its lid):
+     * a plain blast with a shock wave that pushes the player back, or the level's own surprise without a shock wave.
+     * Either way other barrels inside the reach of the effect go off too.
+     */
     private void barrelBreak(Prop p) {
         double x = p.x, y = p.y;
+        int v = BarrelFx.variant(li, p);
+        if (!BarrelFx.shock(v)) { // the barrel only bursts open; what comes out of it does the rest
+            snd("pop", x, y);
+            snd(v == BarrelFx.PUMPKIN ? "pumpkin_hop" : v == BarrelFx.FLOWER ? "chomp" : v == BarrelFx.VINES ? "creepers" : v == BarrelFx.KRAKEN ? "splash" : v == BarrelFx.POTIONS ? "break_glass" : "pop", x, y);
+            R.xb.boomMini(x, y, time, li, .5, true);
+            hooks.onExplosion(x * s, y * s, 34 * s, "barrel");
+            addShake(.2);
+            blastProps(p, x, y, 34, 1);
+            loose.blast(x, y, 56);
+            bfx.start(v, x, y);
+            return;
+        }
         R.amb.blast(x, y, 64);
+        snd("boom", x, y);
+        if (li == 0 || li == 3 || li == 4) {
+            snd(li == 0 ? "bats" : li == 3 ? "hiss" : "lava", x, y);
+        }
         R.xb.boom(x, y, time); // the explosion in the level's own style (web xbBoom) and the scar it leaves
+        R.shelves.blast(x, y, 64, 4);
         hooks.onExplosion(x * s, y * s, 64 * s, "barrel");
-        if (!noclip && Math.hypot(px - x, py - y) < 48 + 10) {
-            hooks.damagePlayer(1, "barrel");
+        addShake(li == 4 ? .55 : .46);
+        if (!noclip) {
+            double dx = px - x, dy = py - y, d = Math.hypot(dx, dy);
+            if (d < 48 + 10) {
+                hooks.damagePlayer(1, "barrel");
+            }
+            if (d < 120) { // the shock wave throws the player back a little, away from the barrel
+                double k = 26 * (1 - d / 120) + 8;
+                if (d < 1) {
+                    dx = 0;
+                    dy = d = 1;
+                }
+                hooks.pushPlayer(dx / d * k * s, dy / d * k * s, "barrel");
+                if (li == 3) { // level 4: the shock wave is toxic
+                    poison("barrelShock");
+                }
+            }
         }
         hooks.damageMonstersInRadius(x * s, y * s, 48 * s, 2, "barrel");
-        // break fragile props nearby and chain other barrels
+        blastProps(p, x, y, 64, 3);
+        for (Level.Tower t : new ArrayList<>(L.towers)) {
+            if (Math.hypot(t.x - x, t.y - y) < 64 + t.r) {
+                damageTower(t, 1);
+            }
+        }
+        loose.blast(x, y, 128);
+        for (Bit d : bits) { // push loose pieces away
+            double dx = d.x - x, dy = d.y - y, dd = Math.hypot(dx, dy);
+            if (dd < 128) {
+                double a = Math.atan2(dy, dx) + (rnd.nextDouble() - .5) * 1.2, vv = 440 * (1 - dd / 128) * .7 + 40;
+                d.vx = Math.cos(a) * vv;
+                d.vy = Math.sin(a) * vv;
+            }
+        }
+        if (li == 3) { // toxic puddle, and drops of poison flying out of it
+            Fx f = addFx("pzone", x, y, 3.6);
+            f.r = 50;
+            R.cur.toxicSpray(x, y);
+        }
+        bfx.start(v, x, y); // level 5: the eruption
+        if (li == 0) { // level 1: after the bats, the Count himself
+            bfx.dracula(x, y);
+        }
+    }
+
+    // ---- stuns and the signs over the player
+
+    void stunPlayerMap(double seconds, String src) {
+        if (noclip) {
+            return;
+        }
+        icon[ICON_DIZZY] = Math.max(icon[ICON_DIZZY], seconds);
+        hooks.stunPlayer(seconds, src);
+        snd("stun", px, py);
+    }
+
+    /** lightning jumps round the player for a moment; when it lets go the stun begins */
+    void shockPlayerMap(double seconds, String src) {
+        if (noclip) {
+            return;
+        }
+        icon[ICON_SHOCK] = .35;
+        shockStun = seconds;
+        shockSrc = src;
+        snd("zap", px, py);
+    }
+
+    void stunMonstersMap(double x, double y, double r, double seconds, String src) {
+        hooks.stunMonstersInRadius(x * s, y * s, r * s, seconds, src);
+    }
+
+    void stunMonstersLine(double x0, double y0, double x1, double y1, double hw, double seconds, String src) {
+        double dx = x1 - x0, dy = y1 - y0, d = Math.max(1, Math.hypot(dx, dy));
+        int n = Math.max(1, (int) Math.round(d / (hw * 2)));
+        for (int i = 0; i <= n; i++) {
+            hooks.stunMonstersInRadius((x0 + dx * i / n) * s, (y0 + dy * i / n) * s, hw * s, seconds, src);
+        }
+    }
+
+    /** a thin beam from (x0, y0) to (x1, y1): true (and the player is hurt) if it passes over the player */
+    boolean beamOnPlayer(double x0, double y0, double x1, double y1, double hw, int dmg, String src) {
+        if (noclip || segDist(px, py, x0, y0, x1, y1) > hw + 5) {
+            return false;
+        }
+        hooks.damagePlayer(dmg, src);
+        return true;
+    }
+
+    /** props caught in a blast: other barrels go off a moment later (chain reaction), fragile things break, the rest shake */
+    private void blastProps(Prop self, double x, double y, double r, double dmg) {
         for (Prop q : new ArrayList<>(L.props)) {
-            if (q == p || !L.props.contains(q)) {
+            if (q == self || !L.props.contains(q)) {
                 continue;
             }
             double dd = Math.hypot(q.x - x, q.y - y);
-            if (dd > 64 + q.r) {
+            if (dd > r + q.r) {
                 continue;
             }
             if (q.kind.equals("xbarrel")) {
-                Fx c = addFx("chain", q.x, q.y, .12 + dd / 64 * .18);
-                c.p = q;
-                q.hit = .25;
+                chain(q, .12 + dd / 64 * .18);
+            } else if (!q.breakable()) {
+                poke(q);
+            } else if (dmg > 0) {
+                blowX = dd < 1 ? 0 : (q.x - x) / dd;
+                blowY = dd < 1 ? 0 : (q.y - y) / dd;
+                damageProp(q, dmg);
+                blowX = blowY = 0;
+            }
+        }
+    }
+
+    /** this barrel was caught by another blast: it goes off after a short delay */
+    private void chain(Prop q, double delay) {
+        for (Fx f : fx) {
+            if (f.p == q && f.k.equals("chain")) {
+                return;
+            }
+        }
+        Fx c = addFx("chain", q.x, q.y, delay);
+        c.p = q;
+        q.hit = .25;
+    }
+
+    // ---- what the special barrels do to the world (BarrelFx)
+
+    /**
+     * A blow lands on the circle (x, y, r): the player and the monsters inside are hurt (through the hooks), barrels
+     * inside go off, fragile props break. Returns true if the player was inside.
+     */
+    boolean strike(double x, double y, double r, int dmgPlayer, int dmgMon, String src) {
+        R.amb.blast(x, y, r);
+        loose.blast(x, y, r + 14);
+        boolean in = !noclip && Math.hypot(px - x, py - y) < r + 6;
+        if (in && dmgPlayer > 0) {
+            hooks.damagePlayer(dmgPlayer, src);
+        }
+        if (dmgMon > 0) {
+            hooks.damageMonstersInRadius(x * s, y * s, r * s, dmgMon, src);
+            R.shelves.blast(x, y, r, 2);
+        }
+        blastProps(null, x, y, r, dmgMon > 0 ? 3 : 1);
+        if (dmgMon > 0) {
+            for (Level.Tower t : new ArrayList<>(L.towers)) {
+                if (Math.hypot(t.x - x, t.y - y) < r + t.r) {
+                    damageTower(t, 1);
+                }
+            }
+        }
+        return in;
+    }
+
+    /** the same along a strip from (x0, y0) to (x1, y1), hw wide on each side (a tentacle, a bolt of lightning) */
+    boolean strikeLine(double x0, double y0, double x1, double y1, double hw, int dmgPlayer, int dmgMon, String src) {
+        double dx = x1 - x0, dy = y1 - y0, d = Math.max(1, Math.hypot(dx, dy));
+        boolean in = !noclip && segDist(px, py, x0, y0, x1, y1) < hw + 6;
+        if (in && dmgPlayer > 0) {
+            hooks.damagePlayer(dmgPlayer, src);
+        }
+        int n = Math.max(1, (int) Math.round(d / (hw * 2)));
+        for (int i = 0; i <= n; i++) { // circles side by side, so no monster is hit twice
+            double cx = x0 + dx * i / n, cy = y0 + dy * i / n;
+            R.amb.blast(cx, cy, hw);
+            if (dmgMon > 0) {
+                hooks.damageMonstersInRadius(cx * s, cy * s, hw * s, dmgMon, src);
+                R.shelves.blast(cx, cy, hw, 2);
+            }
+        }
+        for (Prop q : new ArrayList<>(L.props)) {
+            if (!L.props.contains(q)) {
+                continue;
+            }
+            double dd = segDist(q.x, q.y, x0, y0, x1, y1);
+            if (dd > hw + q.r) {
+                continue;
+            }
+            if (q.kind.equals("xbarrel")) {
+                chain(q, .1 + Math.hypot(q.x - x0, q.y - y0) / 64 * .1);
             } else if (!q.breakable()) {
                 poke(q);
             } else {
@@ -593,36 +1082,48 @@ public final class GameMap {
             }
         }
         for (Level.Tower t : new ArrayList<>(L.towers)) {
-            if (Math.hypot(t.x - x, t.y - y) < 64 + t.r) {
+            if (segDist(t.x, t.y, x0, y0, x1, y1) < hw + t.r) {
                 damageTower(t, 1);
             }
         }
-        for (Bit d : bits) { // push loose pieces away
-            double dx = d.x - x, dy = d.y - y, dd = Math.hypot(dx, dy);
-            if (dd < 128) {
-                double a = Math.atan2(dy, dx) + (rnd.nextDouble() - .5) * 1.2, v = 440 * (1 - dd / 128) * .7 + 40;
-                d.vx = Math.cos(a) * v;
-                d.vy = Math.sin(a) * v;
+        return in;
+    }
+
+    private static double segDist(double x, double y, double x0, double y0, double x1, double y1) {
+        double dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy, u = l2 < 1e-9 ? 0 : Util.clamp(((x - x0) * dx + (y - y0) * dy) / l2, 0, 1);
+        return Math.hypot(x - x0 - dx * u, y - y0 - dy * u);
+    }
+
+    /** the player is slowed while inside this circle (thorny creepers, the flower's bite). True if the player is inside. */
+    boolean slowTouch(double x, double y, double r, double seconds, String src) {
+        if (noclip || Math.hypot(px - x, py - y) > r + 6) {
+            return false;
+        }
+        if (slowCd <= 0 || seconds > 1.5) {
+            slowCd = .5;
+            hooks.slowPlayer(seconds, src);
+        }
+        return true;
+    }
+
+    /** the player is poisoned while standing in this puddle */
+    void poisonTouch(double x, double y, double r, String src) {
+        if (Math.hypot(px - x, (py - y) * 1.15) < r + 4) {
+            poison(src);
+        }
+    }
+
+    /** level 5: lava is about to land on this tile: it flickers red for warn seconds, then burns */
+    void hotTile(int tx, int ty, double warn) {
+        for (Hot v : lava) {
+            if (v.tx == tx && v.ty == ty && !v.dead) {
+                if (v.hot) {
+                    v.t = Math.max(v.t, warn + 2.2);
+                }
+                return;
             }
         }
-        if (li == 1) { // thorny brambles that slow
-            for (int i = 0; i < 9; i++) {
-                double a = i / 9.0 * 6.283 + (rnd.nextDouble() - .5) * .6, v = 90 + rnd.nextDouble() * 90;
-                Fx f = addFx("seed", x, y, .35);
-                f.vx = Math.cos(a) * v;
-                f.vy = Math.sin(a) * v;
-            }
-        } else if (li == 3) { // toxic puddle
-            Fx f = addFx("pzone", x, y, 3.6);
-            f.r = 50;
-        } else if (li == 4) { // lava blobs leave hot tiles
-            for (int i = 0; i < 8; i++) {
-                double a = i / 8.0 * 6.283 + (rnd.nextDouble() - .5) * .5, v = 100 + rnd.nextDouble() * 90;
-                Fx f = addFx("lavab", x, y, .45);
-                f.vx = Math.cos(a) * v;
-                f.vy = Math.sin(a) * v;
-            }
-        }
+        lava.add(new Hot(tx, ty, false, warn));
     }
 
     // ================================================================ rooms
@@ -656,10 +1157,10 @@ public final class GameMap {
         hooks.onRoomCleared(cr);
         if (cr.isBoss()) {
             L.portal = new double[]{cr.ccx, cr.ccy - 3 * T};
-            msg("Hoàn thành phòng boss! Cửa đã mở, cổng sang màn mới đã xuất hiện.");
+            msg("Boss đã gục. Cổng sang màn mới đã xuất hiện");
         } else {
             L.cleared++;
-            msg("Hoàn thành phòng (" + L.cleared + "/" + L.normalCount + ")! Cửa đã mở.");
+            msg("Phòng đã dọn (" + L.cleared + "/" + L.normalCount + ")");
         }
     }
 
@@ -715,11 +1216,15 @@ public final class GameMap {
     }
 
     private void enterRoom(Room r) {
+        if (r.isBoss() && L.cleared < L.normalCount) {
+            msg("Hãy dọn hết " + L.normalCount + " phòng thường trước khi vào phòng boss");
+            return;
+        }
         r.state = "combat";
         r.phase = 0;
         r.autoClearT = -1;
         hooks.onRoomEnter(r);
-        msg((r.isBoss() ? "Phòng boss" : typeVn(r.type)) + " — Hạ hết quái để mở cửa!");
+        msg(r.isBoss() ? "PHÒNG BOSS! Chuẩn bị chiến đấu!" : typeVn(r.type));
     }
 
     private static String typeVn(String t) {
@@ -737,8 +1242,20 @@ public final class GameMap {
     public void update(double dt, double playerX, double playerY) {
         dt = Math.max(0, Math.min(dt, .1));
         time += dt;
+        double ox = px, oy = py;
         px = playerX / s;
         py = playerY / s;
+        boolean walked = dt > 0 && Math.hypot(px - ox, py - oy) < 40;
+        pvx = walked ? (px - ox) / dt : 0;
+        pvy = walked ? (py - oy) / dt : 0;
+        boolean shocked = icon[ICON_SHOCK] > 0;
+        for (int i = 0; i < icon.length; i++) {
+            icon[i] = Math.max(0, icon[i] - dt);
+        }
+        if (shocked && icon[ICON_SHOCK] <= 0 && shockStun > 0) {
+            stunPlayerMap(shockStun, shockSrc);
+            shockStun = 0;
+        }
         hazardCd = Math.max(0, hazardCd - dt);
         poisonCd = Math.max(0, poisonCd - dt);
         slowCd = Math.max(0, slowCd - dt);
@@ -749,17 +1266,41 @@ public final class GameMap {
         }
         updateRooms(dt);
         R.gates.update(dt, px, py);
+        for (int i = 0; i < gateTg.length && i < R.gates.list.size(); i++) { // doors: the stone slides, the swords clash
+            Gates.Gate g = R.gates.list.get(i);
+            if (g.tg != gateTg[i]) {
+                if (!(li == 4 && !Gates.side(g))) {
+                    snd("door", g.cx, g.cy);
+                }
+                gateTg[i] = g.tg;
+            }
+            if (g.flash > gateFl[i] + .3) {
+                snd("clang", g.cx, g.cy);
+            }
+            gateFl[i] = g.flash;
+        }
+        R.sight.update(dt, px, py);
+        if (R.gates.slam) {
+            addShake(R.gates.slamK);
+        }
+        shake = Math.max(0, shake - dt);
         R.xb.update(dt);
         R.wd.update(dt);
         R.decals.update(dt);
         R.amb.update(dt, px, py, time);
         R.cur.update(dt, px, py);
+        R.eggs.update(dt, px, py);
+        R.shelves.update(dt);
+        bfx.update(dt);
         updateTowers(dt);
         if (li == 4) {
             updateLava(dt);
         }
         updateFx(dt);
         updateBits(dt);
+        underfoot();
+        loose.update(dt, L, px, py, noclip ? 0 : pvx, noclip ? 0 : pvy);
+        looseSounds();
         if (L.portal != null && Math.hypot(px - L.portal[0], py - L.portal[1]) < 24) {
             if (li < LEVELS - 1) {
                 loadLevel(li + 1);
@@ -777,10 +1318,8 @@ public final class GameMap {
         Room r = roomAtMap(px, py);
         if (r != null) {
             r.seen = r.known = true;
-            // Wait until the player's entire body has passed the doorway, including when
-            // entering along a wall. This avoids closing on them or skipping combat at the room's edge.
-            boolean inside = R.gates.canSealRoom(r, px, py, 12 / s + 1);
-            if (inside && "idle".equals(r.state) && getActiveRoom() == null && !noclip) {
+            boolean inside = tx >= r.x0 + 1 && tx <= r.x0 + r.w - 2 && ty >= r.y0 + 1 && ty <= r.y0 + r.h - 2;
+            if (inside && "idle".equals(r.state) && !noclip) {
                 enterRoom(r);
             }
         }
@@ -817,6 +1356,13 @@ public final class GameMap {
             t.t += dt;
             double cyc = (t.t + t.off) % 9;
             t.st = cyc < 1 ? "warn" : cyc < 4 ? "cloud" : "rest";
+            int ti = L.towers.indexOf(t);
+            if (ti >= 0 && ti < towerCloud.length) {
+                if (t.st.equals("cloud") && !towerCloud[ti]) {
+                    snd("hiss", t.x, t.y);
+                }
+                towerCloud[ti] = t.st.equals("cloud");
+            }
             if (t.st.equals("cloud") && Math.hypot(px - t.x, py - t.y) < 82) {
                 poison("poisonTower");
             }
@@ -843,6 +1389,7 @@ public final class GameMap {
                 if (!v.hot) {
                     v.hot = true;
                     v.t = 2.2;
+                    snd("sizzle", v.tx * T + 16, v.ty * T + 16);
                 } else {
                     v.dead = true;
                 }
@@ -877,6 +1424,10 @@ public final class GameMap {
             return;
         }
         poisonCd = 1;
+        if (icon[ICON_POISON] <= 0) {
+            snd("poisoned", px, py);
+        }
+        icon[ICON_POISON] = 5; // the purple drop stays over the head for as long as the poison works
         hooks.poisonPlayer(5, src);
     }
 
@@ -950,7 +1501,6 @@ public final class GameMap {
     }
 
     private void updateFx(double dt) {
-        List<Fx> add = new ArrayList<>();
         for (Fx f : new ArrayList<>(fx)) {
             f.t += dt;
             switch (f.k) {
@@ -959,32 +1509,6 @@ public final class GameMap {
                     f.y += f.vy * dt;
                     f.vx *= .95;
                     f.vy *= .95;
-                    break;
-                case "seed":
-                case "lavab": {
-                    double k = Math.max(0, 1 - 4 * dt);
-                    f.x += f.vx * dt;
-                    f.y += f.vy * dt;
-                    f.vx *= k;
-                    f.vy *= k;
-                    if (f.t >= f.life) {
-                        if (f.k.equals("seed")) {
-                            Fx th = new Fx("thorn", f.x, f.y, 3);
-                            add.add(th);
-                        } else {
-                            int tx = (int) Math.floor(f.x / T), ty = (int) Math.floor(f.y / T);
-                            if (L.tileAt(tx, ty) == Level.FLOOR) {
-                                lava.add(new Hot(tx, ty, true, 2.2));
-                            }
-                        }
-                    }
-                    break;
-                }
-                case "thorn":
-                    if (f.t > .1 && Math.hypot(px - f.x, py - f.y) < 20 + 5 && !noclip && slowCd <= 0) {
-                        slowCd = .5;
-                        hooks.slowPlayer(1, "thorn");
-                    }
                     break;
                 case "pzone":
                     if (f.t > .2 && Math.hypot(px - f.x, (py - f.y) * 1.15) < f.r + 4) {
@@ -1004,10 +1528,43 @@ public final class GameMap {
             }
         }
         fx.removeIf(f -> f.t >= f.life);
-        fx.addAll(add);
+    }
+
+    /** walking over a pile of bones knocks it apart, like a shot does */
+    private void underfoot() {
+        double sp = Math.hypot(pvx, pvy);
+        if (noclip || sp < 20) {
+            return;
+        }
+        Prop pile = null;
+        for (Prop p : L.props) {
+            if (p.kind.equals("bonepile") && sq(p.x - px) + sq(p.y - py) < sq(p.r + 3)) {
+                pile = p;
+                break;
+            }
+        }
+        if (pile != null) {
+            blowX = pvx / sp * .8;
+            blowY = pvy / sp * .8;
+            damageProp(pile, 99);
+            blowX = blowY = 0;
+        }
     }
 
     private void updateBits(double dt) {
+        double sp = noclip ? 0 : Math.hypot(pvx, pvy);
+        if (sp > 20) { // feet kick the rubble aside
+            for (Bit d : bits) {
+                if (d.temp || d.vx != 0 || d.vy != 0 || sq(d.x - px) + sq(d.y - py) > 10 * 10) {
+                    continue;
+                }
+                double a = Math.atan2(pvy / sp * .7 + (d.y - py) * .05, pvx / sp * .7 + (d.x - px) * .05) + (rnd.nextDouble() - .5) * 1.1;
+                double v = (70 + rnd.nextDouble() * 80) * Math.min(1.5, sp / 150);
+                d.vx = Math.cos(a) * v;
+                d.vy = Math.sin(a) * v;
+                looseSndAt(0, d.x, d.y);
+            }
+        }
         for (Bit d : bits) {
             if (d.vx != 0 || d.vy != 0) {
                 d.x += d.vx * dt;
@@ -1070,21 +1627,15 @@ public final class GameMap {
         for (Fx f : fx) {
             if (f.k.equals("pzone")) {
                 r.poisonPuddle(f.x, f.y, f.r, f.t, f.life, (int) (Util.hash((int) f.x, (int) f.y) % 100000) + 1, time);
-            } else if (f.k.equals("thorn")) {
-                double g = Math.min(1, f.t / .1), fade = Math.min(1, (f.life - f.t) / .3);
-                r.disc(f.x, f.y, 20 * g, Util.a("#3c6428", .5 * fade));
-                for (int i = 0; i < 9; i++) {
-                    double a = i * .7, rr = (4 + (i % 3) * 6) * g;
-                    r.artDot(f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr - 4, 1, Util.a("#8ad45a", fade));
-                    r.artDot(f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr - 2, 1, Util.a("#5a9a3a", fade));
-                }
             }
         }
+        bfx.drawUnder(r, time);
         for (Bit d : bits) {
             if (R.tileVisible((int) (d.x / T), (int) (d.y / T))) {
                 r.artDot(d.x, d.y, (int) d.s, d.temp ? Util.a(d.c, Math.min(1, d.life * 2)) : d.c);
             }
         }
+        loose.draw(r);
     }
 
     /** Light spots from effects: {x, y, radius, strength} in map units. */
@@ -1099,8 +1650,6 @@ public final class GameMap {
             double k = f.t / f.life;
             if (f.k.equals("boom")) {
                 out.add(new double[]{f.x, f.y, 130, 1 - k});
-            } else if (f.k.equals("lavab")) {
-                out.add(new double[]{f.x, f.y, 30, .6});
             } else if (f.k.equals("pzone")) {
                 out.add(new double[]{f.x, f.y, 60, .4});
             }
@@ -1109,6 +1658,8 @@ public final class GameMap {
         if (li == 4 && b != null && b.isBoss() && b.phase > 0) {
             out.add(new double[]{b.ccx, b.ccy, b.w * T * .7, .5});
         }
+        R.shelves.lights(out);
+        bfx.lights(out);
         return out;
     }
 
@@ -1132,18 +1683,19 @@ public final class GameMap {
             double k = f.t / f.life;
             if (f.k.equals("boom")) {
                 out.add(new double[]{f.x, f.y, 110, 0xFF9A30, .6 * (1 - k)});
-            } else if (f.k.equals("lavab")) {
-                out.add(new double[]{f.x, f.y, 30, 0xFF7A2E, .4});
             } else if (f.k.equals("pzone")) {
                 out.add(new double[]{f.x, f.y, 70, 0x7AD04A, .16});
             }
         }
+        R.shelves.glows(out);
+        bfx.glows(out);
         return out;
     }
 
     /** Effects above the props: explosions, smoke, sparks. */
     void drawEffects(MapRenderer r, double time) {
         String[] F = FLAMES[li];
+        bfx.drawOver(r, time);
         for (Fx f : fx) {
             double k = f.t / f.life;
             switch (f.k) {
@@ -1159,15 +1711,6 @@ public final class GameMap {
                 case "spark":
                     r.artDot(f.x - 2, f.y - 2, 2, Util.a("#fff4c8", 1 - k));
                     break;
-                case "seed":
-                    r.artDot(f.x, f.y, 1, Util.c("#8a6a2a"));
-                    break;
-                case "lavab": {
-                    double z = Math.sin(k * Math.PI) * 16;
-                    r.disc(f.x, f.y - z, 4, Util.c("#ff7a2e"));
-                    r.disc(f.x, f.y - z, 1.8, Util.c("#ffd27a"));
-                    break;
-                }
                 default:
                     break;
             }
@@ -1202,6 +1745,7 @@ public final class GameMap {
 
     /** Darkness, torch light and the fog over rooms not discovered yet. Call it after the player and monsters. */
     public void drawOverlay(Graphics2D g, double camX, double camY, int viewW, int viewH) {
+        drawPlayerStatus(g, camX / s, camY / s, s, viewW, viewH);
         if (darkness) {
             R.overlay(g, camX / s, camY / s, s, viewW, viewH, px, py, time);
         }
@@ -1212,9 +1756,29 @@ public final class GameMap {
         R.minimap(g, x, y, w, h, px, py);
     }
 
+    /** the map's signs over the player: drawn after the player, before the darkness */
+    private void drawPlayerStatus(Graphics2D g, double cx, double cy, double k, int viewW, int viewH) {
+        if (!statusIcons || icon[0] + icon[1] + icon[2] <= 0) {
+            return;
+        }
+        R.begin(g, cx, cy, k, viewW, viewH);
+        double h = playerH > 0 ? playerH / s : T;
+        if (icon[ICON_SHOCK] > 0) {
+            Status.draw(R, ICON_SHOCK, px, py, h, time, 0);
+        }
+        if (icon[ICON_DIZZY] > 0) {
+            Status.draw(R, ICON_DIZZY, px, py, h, time, 0);
+        } else if (icon[ICON_POISON] > 0 && icon[ICON_SHOCK] <= 0) {
+            Status.draw(R, ICON_POISON, px, py, h, time, 0);
+        }
+    }
+
     /** Draw at any zoom (zoom 1 = normal size). Used by the preview's whole-map view. */
     void drawZoomed(Graphics2D g, double camX, double camY, double zoom, int viewW, int viewH, boolean overlay) {
         R.draw(g, camX / s, camY / s, s * zoom, viewW, viewH, time);
+        if (overlay) {
+            drawPlayerStatus(g, camX / s, camY / s, s * zoom, viewW, viewH);
+        }
         if (overlay && darkness) {
             R.overlay(g, camX / s, camY / s, s * zoom, viewW, viewH, px, py, time);
         }

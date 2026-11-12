@@ -516,7 +516,7 @@ public class Valentine extends Monster {
 
     private MonsterState lastState = MonsterState.IDLE;
 
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // ==========================================
     // 3. HIỂN THỊ
@@ -996,7 +996,7 @@ public class Valentine extends Monster {
             lastState = state;
 
             stateStartTime =
-                    System.currentTimeMillis();
+                    now();
         }
     }
 
@@ -1063,7 +1063,7 @@ public class Valentine extends Monster {
         // HP < 50% lần đầu -> ngựa gục, chuyển giai đoạn
         if (phase == 1 && hp * 2 < getMaxHp()) {
 
-            beginTransition(System.currentTimeMillis());
+            beginTransition(now());
 
             return;
         }
@@ -1092,7 +1092,7 @@ public class Valentine extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         walking = false;
 
@@ -1916,7 +1916,7 @@ public class Valentine extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (state == MonsterState.DEAD) {
 

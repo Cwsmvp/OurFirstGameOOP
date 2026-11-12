@@ -25,7 +25,7 @@ final class MapRenderer {
         {"#c8400e", "#ff8a2a", "#ffd060", "#fff4c8"}, {"#2f8a2a", "#6ad04a", "#c4f080", "#f0ffe0"}, {"#1a5ad0", "#3aaeff", "#a0e4ff", "#f0fcff"},
         {"#a8248a", "#f05ab8", "#ffb0e0", "#fff0f8"}, {"#b0180a", "#ff5a1e", "#ffb83a", "#fff0b0"}};
 
-    private final Level L;
+    final Level L;
     private final GameMap gm;
     private final TilePainter painter;
     private final int ncx, ncy;
@@ -38,11 +38,12 @@ final class MapRenderer {
     final Ponds ponds;
     final Ambient amb;
     final Curios cur;
-    private final int[] areaOf;
-    private BufferedImage dark;
-    private final LightmapScaler lightmapScaler = new LightmapScaler();
-    private final StaticLighting staticLighting = new StaticLighting();
-    private final List<Level.Light> animatedLights = new ArrayList<>();
+    final Sight sight;
+    final Shelves shelves;
+    final CorrDeco corr;
+    final Eggs eggs;
+    private BufferedImage dark, full;
+    private int[] hrow;
 
     // current view
     private double camX, camY, k, a;
@@ -64,8 +65,20 @@ final class MapRenderer {
         ncx = (level.W + CHUNK - 1) / CHUNK;
         ncy = (level.H + CHUNK - 1) / CHUNK;
         chunks = new BufferedImage[ncx * ncy];
-        areaOf = buildAreas();
-        buildStaticLighting();
+        sight = new Sight(level);
+        shelves = new Shelves(level, gm, clusters);
+        corr = new CorrDeco(level);
+        eggs = new Eggs(level);
+        eggs.gm = gm;
+    }
+
+    /** the tiles in this box changed (a level 4 bookshelf came down): paint their chunks again */
+    void tilesChanged(int x0, int y0, int x1, int y1) {
+        for (int cy = Math.max(0, y0 / CHUNK); cy <= Math.min(ncy - 1, y1 / CHUNK); cy++) {
+            for (int cx = Math.max(0, x0 / CHUNK); cx <= Math.min(ncx - 1, x1 / CHUNK); cx++) {
+                chunks[cy * ncx + cx] = null;
+            }
+        }
     }
 
     // ---------------------------------------------------------------- coordinates
@@ -119,67 +132,13 @@ final class MapRenderer {
         return col(Util.a(hex, alpha));
     }
 
-    // ---------------------------------------------------------------- visibility (fog by area)
-
-    private int[] buildAreas() {
-        int n = L.W * L.H;
-        int[] ar = new int[n];
-        java.util.Arrays.fill(ar, -1);
-        for (int y = 0; y < L.H; y++) {
-            for (int x = 0; x < L.W; x++) {
-                int kk = L.idx(x, y), o = L.owner[kk];
-                if (L.tiles[kk] == Level.FLOOR || L.tiles[kk] == Level.PIT) {
-                    ar[kk] = o >= 0 ? o : (L.corrOf[kk] >= 0 ? 1000 + L.corrOf[kk] : -1);
-                }
-            }
-        }
-        int[] out = ar.clone();
-        for (int y = 0; y < L.H; y++) {
-            for (int x = 0; x < L.W; x++) {
-                int kk = L.idx(x, y);
-                if (ar[kk] >= 0) {
-                    continue;
-                }
-                int best = -1;
-                for (int d = 1; d <= 3 && best < 0; d++) {
-                    for (int dy = -d; dy <= d; dy++) {
-                        for (int dx = -d; dx <= d; dx++) {
-                            int xx = x + dx, yy = y + dy;
-                            if (xx < 0 || yy < 0 || xx >= L.W || yy >= L.H) {
-                                continue;
-                            }
-                            int v = ar[L.idx(xx, yy)];
-                            if (v >= 0 && (best < 0 || (v < 1000 && best >= 1000))) {
-                                best = v;
-                            }
-                        }
-                    }
-                }
-                out[kk] = best;
-            }
-        }
-        return out;
-    }
-
-    private boolean areaVisible(int ar) {
-        if (gm.noFog) {
-            return true;
-        }
-        if (ar < 0) {
-            return false;
-        }
-        if (ar < 1000) {
-            return L.rooms.get(ar).seen;
-        }
-        Level.Corridor c = L.corridors.get(ar - 1000);
-        return c.seen || L.rooms.get(c.a).seen || L.rooms.get(c.b).seen;
-    }
+    // ---------------------------------------------------------------- visibility (see Sight: only the player's room or corridor, plus its doors)
 
     boolean tileVisible(int x, int y) {
-        if (x < 0 || y < 0 || x >= L.W || y >= L.H) {
-            return false;
+        if (!gm.fogOn()) {
+            return x >= 0 && y >= 0 && x < L.W && y < L.H;
         }
-        return areaVisible(areaOf[L.idx(x, y)]);
+        return sight.tileAlpha(x, y) < .985;
     }
 
     // ---------------------------------------------------------------- chunks
@@ -207,8 +166,27 @@ final class MapRenderer {
 
     // ---------------------------------------------------------------- main draw
 
+    /** the time of the frame being drawn */
+    private double now;
+
+    /** get ready to draw single things with the helpers (bR, dS, hLine...) outside a full draw() */
+    void begin(Graphics2D g2, double camX, double camY, double k, int vw, int vh) {
+        this.g = g2;
+        this.camX = camX;
+        this.camY = camY;
+        this.k = k;
+        this.a = 2 * k;
+        this.vw = vw;
+        this.vh = vh;
+        free = false;
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        bA(1);
+    }
+
     void draw(Graphics2D g2, double camX, double camY, double k, int vw, int vh, double time) {
         this.g = g2;
+        now = time;
         this.camX = camX;
         this.camY = camY;
         this.k = k;
@@ -233,12 +211,17 @@ final class MapRenderer {
         }
         animatedTiles(time);
         decals.draw(this, time); // floor details go under the mid-room cover, so a long crack never crosses a rock pile
+        corr.drawFloor(this, time);
         drawClusters(time);
         wd.draw(this, gm, time);
+        corr.drawWall(this, time);
         lamps(time);
         xb.drawScars(this, time);
+        gateFloor(time);
         gm.drawUnder(this, time);
+        free = true;
         amb.drawFloor(this, time);
+        free = false;
         if (L.li == 4) {
             for (Prop p : L.props) {
                 if (p.kind.equals("dstatue") && inView(p.x, p.y, 60) && tileVisible((int) (p.x / 32), (int) (p.y / 32))) {
@@ -248,13 +231,40 @@ final class MapRenderer {
         }
         objects(time);
         canopies(time);
+        free = true;
         amb.drawAbove(this, time);
         cur.drawFx(this);
+        Atmos.draw(this, L, camX, camY, vw / k, vh / k, time);
+        free = false;
+        sign();
+        free = true;
         gm.drawEffects(this, time);
+        shelves.draw(this, time);
         xb.drawBooms(this, time);
+        free = false;
     }
 
     // ---------------------------------------------------------------- mid-room cover, one image per cluster
+
+    /** draw a cluster image with the 3-tile strip around the hit column swaying sideways, in slices */
+    private void shaken(BufferedImage im, Clusters.Cl c, double x, double y, double time) {
+        int w = im.getWidth(), h = im.getHeight();
+        int a0 = Math.max(0, Math.min(w, (c.shx - 1 - c.x0) * 16 + Clusters.CM)), a1 = Math.max(a0, Math.min(w, (c.shx + 2 - c.x0) * 16 + Clusters.CM));
+        if (a0 > 0) part(im, x, y, 0, 0, a0, h, 0);
+        if (a1 < w) part(im, x, y, a1, 0, w - a1, h, 0);
+        double sw = Math.sin(time * 40) * c.shk * 2;
+        for (int r = 0; r < h; r += 2) {
+            int off = (int) Math.round(sw * (1 - (double) r / h));
+            part(im, x, y, a0, r, a1 - a0, Math.min(2, h - r), off);
+        }
+    }
+
+    /** part of an art-resolution image whose top-left is at map point (x, y), moved by off art pixels */
+    private void part(BufferedImage im, double x, double y, int ax, int ay, int aw, int ah, int off) {
+        if (aw <= 0 || ah <= 0) return;
+        int X = sx(x + (ax + off) * 2), Y = sy(y + ay * 2), X2 = sx(x + (ax + aw + off) * 2), Y2 = sy(y + (ay + ah) * 2);
+        g.drawImage(im, X, Y, X2, Y2, ax, ay, ax + aw, ay + ah, null);
+    }
 
     private void drawClusters(double time) {
         for (Clusters.Cl c : clusters.list) {
@@ -267,10 +277,23 @@ final class MapRenderer {
             }
             double x = c.x0 * 32.0 - Clusters.CM * 2, y = c.y0 * 32.0 - Clusters.CM * 2;
             int X = sx(x), Y = sy(y), X2 = sx(x + c.cv.getWidth() * 2), Y2 = sy(y + c.cv.getHeight() * 2);
+            if (c.sw != null) { // bamboo and kelp sway all the time (painted live at twice the art resolution)
+                if (!tileVisible((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2) && !tileVisible(c.x0, c.y1) && !tileVisible(c.x1, c.y0)) {
+                    continue;
+                }
+                c.sw.render(time, c.shk, (c.shx - c.x0) * 16 + Clusters.CM + 8);
+                g.drawImage(c.sw.img, X, Y, X2 - X, Y2 - Y, null);
+                continue;
+            }
+            BufferedImage an = c.anim == null ? null : c.anim[(int) Math.floor(time * (c.animRate > 0 ? c.animRate : 9)) % c.anim.length];
+            if (c.shk > 0) { // a shot bamboo grove / kelp wall sways around the hit column (the top moves most)
+                shaken(c.cv, c, x, y, time);
+                if (an != null) shaken(an, c, x, y, time);
+                continue;
+            }
             g.drawImage(c.cv, X, Y, X2 - X, Y2 - Y, null);
-            if (c.anim != null) {
-                int f = (int) Math.floor(time * (c.animRate > 0 ? c.animRate : 9)) % c.anim.length;
-                g.drawImage(c.anim[f], X, Y, X2 - X, Y2 - Y, null);
+            if (an != null) {
+                g.drawImage(an, X, Y, X2 - X, Y2 - Y, null);
             }
         }
     }
@@ -417,6 +440,19 @@ final class MapRenderer {
 
     // ---------------------------------------------------------------- doors
 
+    /** the side-wall door slabs and the L1 lower jaw lie on the floor layer */
+    private void gateFloor(double time) {
+        for (Gates.Gate gt : gates.list) {
+            if (Gates.side(gt)) {
+                if (inView(gt.cx, gt.cy, 80) && tileVisible((int) (gt.cx / 32), (int) (gt.cy / 32))) {
+                    gates.drawGateS(this, gt, time);
+                }
+            } else if (inView(gt.cx, gt.base, 60) && gateSeen(gt)) {
+                gates.drawGateJaw(this, gt);
+            }
+        }
+    }
+
     private boolean gateSeen(Gates.Gate gt) {
         return tileVisible(gt.x0, gt.y1) || tileVisible(gt.x0, gt.y1 + 1) || tileVisible(gt.x0, gt.y0 - 1);
     }
@@ -437,29 +473,33 @@ final class MapRenderer {
             int cc = p.cc == 0 ? Util.c(tree ? "#3D6B35" : "#2f4f2a") : p.cc;
             String base = shade(cc, 1);
             boolean under = Math.hypot(px - p.x, py - (p.y - 26)) < (p.cr > 0 ? p.cr : 18) + 8;
-            double sw = Math.sin(time * 1.2 + p.wob) * 1.2 + (p.shk > 0 ? Math.sin(time * 40) * p.shk * 7 : 0);
+            // the crown sways as one piece, placed to the exact screen pixel (free mode), so it glides instead of shimmering
+            double sw = (Math.sin(time * 1.2 + p.wob) * 1.7 + Math.sin(time * 2.3 + p.wob * 1.7) * .5) * (tree ? 1 : .6) + (p.shk > 0 ? Math.sin(time * 40) * p.shk * 7 : 0);
+            boolean of = free;
+            free = true;
             double R = tree ? p.cr : 0, H = tree ? 0 : p.ch, ext = tree ? R * 1.6 + 6 : 18;
             double top = tree ? R * 1.6 + 4 : H + 2;
-            Cv c = lowBegin(p.x - ext, p.y - 16 - top, (int) Math.ceil(ext) + 2, (int) Math.ceil((top + ext * .2 + 4) / 2) + 2);
+            Cv c = lowBegin(Math.floor(p.x - ext) + sw, Math.floor(p.y - 16 - top), (int) Math.ceil(ext) + 2, (int) Math.ceil((top + ext * .2 + 4) / 2) + 2);
             c.globalAlpha = under ? .45 : .96;
-            c.translate(p.x, p.y - 16);
+            c.translate(p.x + sw, p.y - 16);
             if (tree) {
-                c.fillStyle(shade(cc, .7)); c.beginPath(); c.arc(sw, -R * .5, R, 0, 7); c.fill();
+                c.fillStyle(shade(cc, .7)); c.beginPath(); c.arc(0, -R * .5, R, 0, 7); c.fill();
                 c.fillStyle(base);
-                for (double[] q : new double[][]{{-.45, -.6, .6}, {.45, -.55, .6}, {0, -.95, .62}, {-.2, -.25, .55}, {.3, -.2, .5}}) { c.beginPath(); c.arc(sw + q[0] * R, q[1] * R, q[2] * R, 0, 7); c.fill(); }
+                for (double[] q : new double[][]{{-.45, -.6, .6}, {.45, -.55, .6}, {0, -.95, .62}, {-.2, -.25, .55}, {.3, -.2, .5}}) { c.beginPath(); c.arc(q[0] * R, q[1] * R, q[2] * R, 0, 7); c.fill(); }
                 c.fillStyle(shade(cc, 1.35));
-                for (double[] q : new double[][]{{-.4, -.95, .22}, {.15, -1.15, .2}, {.45, -.75, .16}}) { c.beginPath(); c.arc(sw + q[0] * R, q[1] * R, q[2] * R, 0, 7); c.fill(); }
+                for (double[] q : new double[][]{{-.4, -.95, .22}, {.15, -1.15, .2}, {.45, -.75, .16}}) { c.beginPath(); c.arc(q[0] * R, q[1] * R, q[2] * R, 0, 7); c.fill(); }
                 if (p.wob > 4.5) {
                     c.fillStyle("#f0d070");
-                    for (double[] q : new double[][]{{-.5, -.3}, {.4, -.9}, {.1, -.5}}) { c.beginPath(); c.arc(sw + q[0] * R, q[1] * R, 2, 0, 7); c.fill(); }
+                    for (double[] q : new double[][]{{-.5, -.3}, {.4, -.9}, {.1, -.5}}) { c.beginPath(); c.arc(q[0] * R, q[1] * R, 2, 0, 7); c.fill(); }
                 }
             } else {
-                c.fillStyle(shade(cc, .7)); c.beginPath(); c.moveTo(sw * .5, -H); c.quadraticCurveTo(14, -H * .45, 11, 0); c.lineTo(-11, 0); c.quadraticCurveTo(-14, -H * .45, sw * .5, -H); c.fill();
-                c.fillStyle(base); c.beginPath(); c.moveTo(sw * .5, -H + 4); c.quadraticCurveTo(-11, -H * .45, -8, -2); c.lineTo(1, -2); c.quadraticCurveTo(2, -H * .5, sw * .5, -H + 4); c.fill();
+                c.fillStyle(shade(cc, .7)); c.beginPath(); c.moveTo(0, -H); c.quadraticCurveTo(14, -H * .45, 11, 0); c.lineTo(-11, 0); c.quadraticCurveTo(-14, -H * .45, 0, -H); c.fill();
+                c.fillStyle(base); c.beginPath(); c.moveTo(0, -H + 4); c.quadraticCurveTo(-11, -H * .45, -8, -2); c.lineTo(1, -2); c.quadraticCurveTo(2, -H * .5, 0, -H + 4); c.fill();
                 c.strokeStyle(shade(cc, .55)); c.lineWidth = 1;
                 for (int k = 1; k < 5; k++) { c.beginPath(); c.moveTo(-6 + k, -H * k / 5); c.lineTo(6 - k, -H * k / 5 + 3); c.stroke(); }
             }
             lowEnd(c);
+            free = of;
         }
     }
 
@@ -480,6 +520,56 @@ final class MapRenderer {
         g.fillRect(X, Y, Math.max(1, (int) Math.round(w * k)), Math.max(1, (int) Math.round(h * k)));
     }
 
+    private final java.util.HashMap<Integer, java.awt.BasicStroke> strokes = new java.util.HashMap<>();
+
+    /** a thin hard-edged streak between two map points (sparks), wd map units thick */
+    void hLine(double x0, double y0, double x1, double y1, double wd, String c, double a) {
+        if (a <= 0) {
+            return;
+        }
+        int s = Math.max(1, (int) Math.round(wd * k));
+        java.awt.BasicStroke st = strokes.computeIfAbsent(s, v -> new java.awt.BasicStroke(v, java.awt.BasicStroke.CAP_SQUARE, java.awt.BasicStroke.JOIN_MITER));
+        java.awt.Stroke os = g.getStroke();
+        g.setStroke(st);
+        g.setColor(col(c, Math.min(1, a)));
+        g.drawLine((int) Math.round((x0 - camX) * k), (int) Math.round((y0 - camY) * k), (int) Math.round((x1 - camX) * k), (int) Math.round((y1 - camY) * k));
+        g.setStroke(os);
+    }
+
+    /** an image stretched over the map rectangle (x, y, w, h), optionally mirrored */
+    void imgW(BufferedImage im, double x, double y, double w, double h, double alpha, boolean flip) {
+        int X = (int) Math.round((x - camX) * k), Y = (int) Math.round((y - camY) * k), X2 = (int) Math.round((x + w - camX) * k), Y2 = (int) Math.round((y + h - camY) * k);
+        Composite oc = g.getComposite();
+        g.setComposite(AlphaComposite.SrcOver.derive((float) Math.max(0, Math.min(1, alpha))));
+        Object ip = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        if (flip) g.drawImage(im, X2, Y, X - X2, Y2 - Y, null);
+        else g.drawImage(im, X, Y, X2 - X, Y2 - Y, null);
+        if (ip != null) g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, ip);
+        g.setComposite(oc);
+    }
+
+    private static final java.awt.Font SIGN_F = new java.awt.Font(java.awt.Font.SERIF, java.awt.Font.BOLD, 13);
+
+    /** web: the wooden "MÀN n" sign in the lobby, right of the spawn */
+    private void sign() {
+        Room lb = L.rooms.get(0);
+        double x = lb.ccx + 3.5 * 32, y = L.spawnY + 8;
+        if (!inViewW(x, y, 100)) {
+            return;
+        }
+        hR(x - 2, y, 4, 18, "#3a2a1a");
+        hR(x - 34, y - 18, 68, 22, "#5a4028");
+        g.setFont(SIGN_F.deriveFont((float) (13 * k)));
+        java.awt.FontMetrics fm = g.getFontMetrics();
+        String t = "MÀN " + (L.li + 1);
+        Object aa = g.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+        g.setColor(col("#ece4d6"));
+        g.drawString(t, (int) Math.round((x - camX) * k - fm.stringWidth(t) / 2.0), (int) Math.round((y - 3 - camY) * k));
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, aa);
+    }
+
     private static final java.awt.Font HINT_F = new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 11);
 
     /** a small hint over a prop ("bắn để mở"), centred on map point (x, y) */
@@ -489,7 +579,7 @@ final class MapRenderer {
         java.awt.FontMetrics fm = g.getFontMetrics();
         int X = (int) Math.round((x - camX) * k - fm.stringWidth(t) / 2.0), Y = (int) Math.round((y - camY) * k);
         Object aa = g.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
         g.setColor(new Color(0, 0, 0, (int) (200 * a)));
         g.drawString(t, X + 1, Y + 1);
         g.setColor(new Color(255, 240, 210, (int) (255 * a)));
@@ -511,18 +601,37 @@ final class MapRenderer {
         g.setComposite(curA >= 1 ? AlphaComposite.SrcOver : AlphaComposite.SrcOver.derive(curA));
     }
 
+    /**
+     * Free mode: moving things (creatures, sparks, smoke, motes) are placed at their exact position instead of being
+     * snapped to the art grid, so they glide instead of hopping 3 screen pixels at a time. Their size stays chunky.
+     */
+    private boolean free;
+
+    void free(boolean on) {
+        free = on;
+    }
+
+    /** a map coordinate on the art grid (or left as it is in free mode) */
+    double sn(double v) {
+        return free ? v : Math.round(v / 2) * 2;
+    }
+
     private int bX(double x) {
-        return (int) Math.round((Math.round(x / 2) * 2 - camX) * k);
+        return (int) Math.round((sn(x) - camX) * k);
     }
 
     private int bY(double y) {
-        return (int) Math.round((Math.round(y / 2) * 2 - camY) * k);
+        return (int) Math.round((sn(y) - camY) * k);
     }
 
     /** pxB.r: an art-pixel rect at map (x, y), w/h in art pixels, snapped to the art grid */
     void bR(double x, double y, double w, double h, int c) {
         int x0 = bX(x), y0 = bY(y);
         g.setColor(col(c));
+        if (free) {
+            g.fillRect(x0, y0, Math.max(1, (int) Math.round(w * a)), Math.max(1, (int) Math.round(h * a)));
+            return;
+        }
         g.fillRect(x0, y0, bX(x + w * 2) - x0, bY(y + h * 2) - y0);
     }
 
@@ -536,6 +645,30 @@ final class MapRenderer {
         if (x1 > x0) {
             g.setColor(col(c));
             g.fillRect(x0, y0, x1 - x0, bY(y + 2) - y0);
+        }
+    }
+
+    /** a filled polygon in whole art-pixel rows (the red strips that warn of a coming blow) */
+    void poly(double[] xs, double[] ys, int c) {
+        double y0 = Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
+        for (double v : ys) {
+            y0 = Math.min(y0, v);
+            y1 = Math.max(y1, v);
+        }
+        int n = xs.length;
+        double[] hit = new double[n];
+        for (double y = Math.floor(y0 / 2) * 2 + 1; y <= y1; y += 2) {
+            int m = 0;
+            for (int i = 0; i < n; i++) {
+                int j = (i + 1) % n;
+                if ((ys[i] <= y) != (ys[j] <= y)) {
+                    hit[m++] = xs[i] + (y - ys[i]) / (ys[j] - ys[i]) * (xs[j] - xs[i]);
+                }
+            }
+            java.util.Arrays.sort(hit, 0, m);
+            for (int q = 0; q + 1 < m; q += 2) {
+                bSp(hit[q], hit[q + 1], y - 1, c);
+            }
         }
     }
 
@@ -590,14 +723,17 @@ final class MapRenderer {
     // ---- web low-res pixel buffer for vector shapes: paths are drawn (antialiased) at art resolution, then blown up with hard edges
     private BufferedImage lowIm;
     private int lowAx, lowAy;
+    private double lowFx, lowFy;
 
     /** a small art-resolution canvas whose transform takes map coordinates, covering aw x ah art pixels from map point (wx, wy) */
     Cv lowBegin(double wx, double wy, int aw, int ah) {
+        lowFx = free ? wx / 2 : Math.floor(wx / 2);
+        lowFy = free ? wy / 2 : Math.floor(wy / 2);
         lowAx = (int) Math.floor(wx / 2);
         lowAy = (int) Math.floor(wy / 2);
         lowIm = new BufferedImage(Math.max(1, aw), Math.max(1, ah), BufferedImage.TYPE_INT_ARGB);
         Cv c = new Cv(lowIm);
-        c.translate(-lowAx, -lowAy);
+        c.translate(-lowFx, -lowFy);
         c.scale(.5, .5);
         c.smoothing(true);
         return c;
@@ -605,8 +741,8 @@ final class MapRenderer {
 
     void lowEnd(Cv c) {
         c.dispose();
-        int X = (int) Math.round((lowAx * 2 - camX) * k), Y = (int) Math.round((lowAy * 2 - camY) * k);
-        int X2 = (int) Math.round(((lowAx + lowIm.getWidth()) * 2 - camX) * k), Y2 = (int) Math.round(((lowAy + lowIm.getHeight()) * 2 - camY) * k);
+        int X = (int) Math.round((lowFx * 2 - camX) * k), Y = (int) Math.round((lowFy * 2 - camY) * k);
+        int X2 = X + (int) Math.round(lowIm.getWidth() * a), Y2 = Y + (int) Math.round(lowIm.getHeight() * a);
         g.drawImage(lowIm, X, Y, X2 - X, Y2 - Y, null);
     }
 
@@ -632,6 +768,10 @@ final class MapRenderer {
             dSn(im, x, y);
             return;
         }
+        if (free) {
+            dS(im, x, y, .5, 1, 1, true);
+            return;
+        }
         long ax = Math.round(x / 2 - im.getWidth() / 2.0), ay = Math.round(y / 2 - im.getHeight());
         int X = (int) Math.round((ax * 2 - camX) * k), Y = (int) Math.round((ay * 2 - camY) * k);
         int X2 = (int) Math.round(((ax + im.getWidth()) * 2 - camX) * k), Y2 = (int) Math.round(((ay + im.getHeight()) * 2 - camY) * k);
@@ -640,6 +780,10 @@ final class MapRenderer {
 
     /** web dS in the pixel buffer: sprite bottom-centre at map point (x, y), snapped to the art grid */
     void dSn(BufferedImage im, double x, double y) {
+        if (free) {
+            dS(im, x, y, .5, 1, 1, false);
+            return;
+        }
         long ax = Math.round(x / 2 - im.getWidth() / 2.0), ay = Math.round(y / 2 - im.getHeight());
         int X = (int) Math.round((ax * 2 - camX) * k), Y = (int) Math.round((ay * 2 - camY) * k);
         int X2 = (int) Math.round(((ax + im.getWidth()) * 2 - camX) * k), Y2 = (int) Math.round(((ay + im.getHeight()) * 2 - camY) * k);
@@ -783,7 +927,7 @@ final class MapRenderer {
     }
 
     private static boolean standLamp(Level.Light lt) {
-        return "braz".equals(lt.kind) || "candle".equals(lt.kind) || "jelly".equals(lt.kind);
+        return "braz".equals(lt.kind) || "candle".equals(lt.kind) || "jelly".equals(lt.kind) || "wisp".equals(lt.kind);
     }
 
     /** where the web version puts this light's glow: torches light the floor below them, lamps glow above their foot */
@@ -793,6 +937,7 @@ final class MapRenderer {
             case "braz": return lt.y - 12;
             case "candle":
             case "jelly": return lt.y - 16;
+            case "wisp": return lt.y - 22;
             default: return lt.y;
         }
     }
@@ -820,8 +965,8 @@ final class MapRenderer {
             }
         }
         for (Gates.Gate gt : gates.list) {
-            if (inView(gt.cx, gt.cy, 110) && gateSeen(gt)) {
-                list.add(new Object[]{Gates.side(gt) ? (gt.y1 + 1) * 32.0 : gt.base - 1, 3, gt});
+            if (!Gates.side(gt) && inView(gt.cx, gt.base, 90) && gateSeen(gt)) {
+                list.add(new Object[]{gt.base - 1, 3, gt});
             }
         }
         for (Level.Light lt : L.lights) {
@@ -836,19 +981,14 @@ final class MapRenderer {
             if (kind == 0) {
                 drawProp((Prop) o[2], time);
             } else if (kind == 3) {
-                Gates.Gate gate = (Gates.Gate) o[2];
-                if (Gates.side(gate)) gates.drawGateS(this, gate, time);
-                else {
-                    gates.drawGateJaw(this, gate);
-                    gates.drawGateF(this, gate, time, gm.playerX(), gm.playerY());
-                }
-                gates.drawSeal(this, gate, time);
+                gates.drawGateF(this, (Gates.Gate) o[2], time, gm.playerX(), gm.playerY());
             } else if (kind == 5) {
                 amb.drawCrab(this, (Ambient.Crab) o[2]);
             } else if (kind == 4) {
                 Level.Light lt = (Level.Light) o[2];
                 if ("braz".equals(lt.kind)) Lamps.brazier(this, lt, L.li, time);
                 else if ("jelly".equals(lt.kind)) Lamps.jelly(this, lt, time);
+                else if ("wisp".equals(lt.kind)) Lamps.wisp(this, lt, time);
                 else Lamps.candelabra(this, lt, time);
             } else {
                 Level.Tower t = (Level.Tower) o[2];
@@ -866,6 +1006,14 @@ final class MapRenderer {
     private void drawProp(Prop p, double time) {
         if (p.kind.equals("dstatue")) {
             HdProps.drawStatue(this, p, p.x, time);
+            return;
+        }
+        if (p.kind.equals("feature")) { // the lobby centrepiece of each level (web drawFeature)
+            Curios.drawFeature(this, p, time);
+            return;
+        }
+        if (Eggs.is(p.kind)) {
+            eggs.draw(this, p, time, gm.playerX(), gm.playerY());
             return;
         }
         if (Curios.is(p.kind)) {
@@ -909,7 +1057,7 @@ final class MapRenderer {
                 maxY = Math.max(maxY, q.y);
             }
             double cx = (minX + maxX) / 2;
-            double by = p.kind.equals("crack") ? maxY + 9 : p.kind.equals("table") ? maxY + 12 : maxY + 14;
+            double by = p.kind.equals("crack") ? maxY + 17 : p.kind.equals("table") ? maxY + 12 : maxY + 14;
             shakeAndDraw(im, cx, by, p);
             return;
         }
@@ -918,6 +1066,11 @@ final class MapRenderer {
             return;
         }
         switch (p.kind) {
+            case "urn":
+            case "pot":
+            case "blackurn":
+                bottom = p.y + 10;
+                break;
             case "tree":
             case "cypress":
             case "statue":
@@ -957,6 +1110,30 @@ final class MapRenderer {
                 flame(left + (tip[0] + 1) * 2, top + (tip[1] + 1) * 2, 3, time, p.wob + tip[0], p.kind.equals("redcandle") ? 4 : 0);
             }
         }
+        if (p.kind.equals("cauldron") || p.kind.equals("gcaul")) { // the brew bubbles and steams
+            boolean big = p.kind.equals("gcaul");
+            double sy = bottom - im.getHeight() * 2 + (big ? 14 : 8), hw = big ? 20 : 9;
+            for (int i = 0; i < (big ? 3 : 2); i++) {
+                double tt = time * (.9 + i * .23) + p.wob + i * .37, u = tt % 1;
+                double bx = p.x + ((Util.hash((int) p.x + i * 7, (int) Math.floor(tt)) % 100) / 100.0 - .5) * hw * 1.4;
+                if (u < .45) {
+                    bR(bx, sy, 1, 1, "#e8c0ff");
+                } else if (u < .75) {
+                    bR(bx - 1, sy - 2, 2, 2, "#e8c0ff");
+                    bR(bx - 1, sy - 2, 1, 1, "#ffffff");
+                } else {
+                    bR(bx - 4, sy - 2, 1, 1, "#f4e0ff");
+                    bR(bx + 3, sy - 2, 1, 1, "#f4e0ff");
+                    bR(bx, sy - 6, 1, 1, "#f4e0ff");
+                }
+            }
+            for (int i = 0; i < (big ? 4 : 2); i++) {
+                double u = (time * .42 + i / (big ? 4.0 : 2.0) + p.wob) % 1;
+                bA(.34 * (1 - u));
+                xDisc(p.x + Math.sin(u * 5 + i * 2 + p.wob) * (big ? 7 : 4), sy - 6 - u * (big ? 46 : 26), (big ? 5 : 3) + u * (big ? 7 : 4), 1, Util.c("#dcc4f0"), i);
+            }
+            bA(1);
+        }
         if (p.kind.equals("pumpkin")) {
             double fl = .5 + .5 * Math.sin(time * 8 + p.wob);
             int X = sx(p.x - 6), Y = sy(bottom - 14);
@@ -965,9 +1142,62 @@ final class MapRenderer {
         }
     }
 
+    /** how far (map units) the top of a plant prop sways in the draught; 0 = it stands still */
+    private static double swayAmp(String k) {
+        switch (k) {
+            case "kelp": return 3.2;
+            case "flowers": return 1.8;
+            case "glowfl": return 1.6;
+            case "bush": return 1.1;
+            case "chomper": return 1.5;
+            case "gshroom": return .8;
+            case "thorn": case "vines": case "kbed": return .9;
+            case "sbush": return 1.0;
+            default: return 0;
+        }
+    }
+
+    /**
+     * An image drawn bottom-centred at map point (x, y), ps map units per image pixel, its rows bent sideways so the top
+     * moves amp map units (a soft sway; wave > 0 makes a ripple run up it). Rows that land on the same screen column are
+     * drawn in one go.
+     */
+    void swayImg(BufferedImage im, double x, double y, double ps, double amp, double ph, double freq, double wave, boolean flip, double time) {
+        int iw = im.getWidth(), ih = im.getHeight();
+        double left = x - iw * ps / 2, top = y - ih * ps;
+        int run0 = 0, runX = Integer.MIN_VALUE;
+        for (int r = 0; r <= ih; r++) {
+            int X = Integer.MAX_VALUE;
+            if (r < ih) {
+                double t = (ih - 1 - r) / (double) Math.max(1, ih - 1);
+                double s = Math.sin(time * freq + ph - t * ih * wave) * .8 + Math.sin(time * freq * 1.7 + ph * 1.3) * .2;
+                X = (int) Math.round((left + amp * Math.pow(t, 1.5) * s - camX) * k);
+            }
+            if (X != runX) {
+                if (runX != Integer.MIN_VALUE && r > run0) {
+                    int Y0 = (int) Math.round((top + run0 * ps - camY) * k), Y1 = (int) Math.round((top + r * ps - camY) * k), X1 = runX + (int) Math.round(iw * ps * k);
+                    if (flip) {
+                        g.drawImage(im, X1, Y0, runX, Y1, 0, run0, iw, r, null);
+                    } else {
+                        g.drawImage(im, runX, Y0, X1, Y1, 0, run0, iw, r, null);
+                    }
+                }
+                run0 = r;
+                runX = X;
+            }
+        }
+    }
+
     private void shakeAndDraw(BufferedImage im, double x, double y, Prop p) {
         double dx = p.shake > 0 ? Math.sin(p.shake * 60) * 2 * p.shake / .3 : 0;
-        sprite(im, x + dx, y, p.v % 2 == 1 && flippable(p.kind));
+        double sa = swayAmp(p.kind);
+        if (sa > 0) {
+            boolean fl = p.v % 2 == 1 && flippable(p.kind);
+            double kick = p.shk > 0 ? p.shk * 6 : 0;
+            swayImg(im, x + dx, y, 2, sa + kick, p.wob * 1.7 + p.x * .013, kick > 0 ? 18 : "kelp".equals(p.kind) ? 2.1 : 1.9, "kelp".equals(p.kind) ? .09 : 0, fl, now);
+        } else {
+            sprite(im, x + dx, y, p.v % 2 == 1 && flippable(p.kind));
+        }
         if (p.hit > 0) {
             Composite old = g.getComposite();
             g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) Math.min(.6, p.hit * 4)));
@@ -1067,6 +1297,11 @@ final class MapRenderer {
 
     /** One art pixel square at a map point, in a tile-aligned grid (keeps effects chunky). */
     void artDot(double x, double y, int size, int argb) {
+        if (free) {
+            g.setColor(col(argb));
+            g.fillRect((int) Math.round((x - camX) * k), (int) Math.round((y - camY) * k), (int) Math.round(size * a), (int) Math.round(size * a));
+            return;
+        }
         double gx = Math.floor(x / 2) * 2, gy = Math.floor(y / 2) * 2;
         int X = sx(gx), Y = sy(gy);
         g.setColor(col(argb));
@@ -1105,81 +1340,61 @@ final class MapRenderer {
     // ---------------------------------------------------------------- darkness, lights and fog (drawn after the other teams' sprites)
 
     private static final String[] SHADE = {"#0a0503", "#030803", "#010812", "#06030a", "#0a0202"};
-    private static final int LIGHTMAP_SCALE = 4;
-    private double lightR = -1;
-
-    private void buildStaticLighting() {
-        List<StaticLighting.Light> holes = new ArrayList<>();
-        List<StaticLighting.Light> glows = new ArrayList<>();
-        for (Level.Light lt : L.lights) {
-            boolean torch = "torch".equals(lt.kind);
-            if (torch || standLamp(lt)) {
-                animatedLights.add(lt);
-            } else {
-                holes.add(new StaticLighting.Light(lt.x, lightY(lt, false), lt.r, 0, .9));
-            }
-            glows.add(new StaticLighting.Light(lt.x, lightY(lt, true), lt.r * .8, lt.c,
-                    "pool".equals(lt.kind) ? .18 : torch ? .24 : .16));
-        }
-        Room lobby = L.rooms.get(0);
-        holes.add(new StaticLighting.Light(lobby.ccx, lobby.ccy - 32, L.li == 4 ? 150 : 170, 0, .85));
-        if (L.li == 3 || L.li == 4) {
-            for (int y = 0; y < L.H; y++) {
-                for (int x = 0; x < L.W; x++) {
-                    if (L.tiles[L.idx(x, y)] != Level.PIT) continue;
-                    if (L.li == 4) holes.add(new StaticLighting.Light(x * 32 + 16, y * 32 + 16, 44, 0, .5));
-                    glows.add(new StaticLighting.Light(x * 32 + 16, y * 32 + 16,
-                            L.li == 4 ? 30 : 26, L.li == 4 ? 0xFF7A2E : 0xC060FF, L.li == 4 ? .12 : .07));
-                }
-            }
-        }
-        if (L.li == 2) {
-            glows.add(new StaticLighting.Light(lobby.ccx, lobby.ccy - 36, 80, 0xBFEFFF, .22));
-        } else if (L.li == 4) {
-            glows.add(new StaticLighting.Light(lobby.ccx, lobby.ccy - 32, 120, 0xD1263A, .15));
-        } else if (L.li == 0) {
-            glows.add(new StaticLighting.Light(lobby.ccx, lobby.ccy - 12, 90, 0xFF9A30, .25));
-        }
-        staticLighting.setSources(holes, glows);
-    }
 
     void overlay(Graphics2D g2, double camX, double camY, double k, int vw, int vh, double px, double py, double time) {
-        if (vw <= 0 || vh <= 0) return;
         this.camX = camX;
         this.camY = camY;
         this.k = k;
+        this.a = 2 * k;
         this.vw = vw;
         this.vh = vh;
-        // the wall caps outside the rooms are pitch black (only the stone rim around each room shows), like the web version
-        maskOutside(g2);
-        if (L.li == 4) {
-            dmOverMask(g2, time);
+        boolean fog = gm.fogOn();
+        double fullR = Math.hypot(vw, vh) / 2 / k * 1.05;
+        if (fog) {
+            // what the player cannot see is covered in hard-edged blocks: black, or half dark for rooms seen from a corridor
+            // (the wall caps outside the rooms are part of it). A door is then drawn again over whatever hides part of it.
+            areaMask(g2);
+            doorsOver(g2, time, px, py, fullR);
+        } else {
+            // the wall caps outside the rooms are pitch black (only the stone rim around each room shows), like the web version
+            maskOutside(g2);
+            if (L.li == 4) {
+                dmOverMask(g2, time);
+            }
         }
-        int sc = LIGHTMAP_SCALE, w = (vw + sc - 1) / sc + 2, h = (vh + sc - 1) / sc + 2;
+        int sc = 4, w = vw / sc + 2, h = vh / sc + 2;
         if (dark == null || dark.getWidth() != w || dark.getHeight() != h) {
             dark = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB_PRE);
+            vis = new byte[w * h];
         }
-        Room cur = L.roomOf(px, py);
-        boolean lobby = cur != null && "lobby".equals(cur.type), corr = cur == null;
         Graphics2D d = dark.createGraphics();
-        d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         d.setComposite(AlphaComposite.Src);
-        d.setColor(col(SHADE[L.li], L.th.dark * (lobby ? .8 : 1)));
+        // the layer starts fully dark; the lamps cut their light out of it, then lightPass gives every room and corridor
+        // its own darkness and the player's own light
+        d.setColor(col(SHADE[L.li]));
         d.fillRect(0, 0, w, h);
         ks = k / sc;
         hd = d;
-        staticLighting.drawHoles(d, camX, camY, ks, w, h);
-        // the player's own light covers most of the screen and fades at the edges (smaller in corridors)
-        double full = Math.hypot(vw, vh) / 2 / k * 1.05, want = corr ? full * .7 : full;
-        lightR = lightR < 0 ? want : lightR + (want - lightR) * .08;
-        hole(px, py, lightR, 1);
-        for (Level.Light lt : animatedLights) {
-            if (!inView(lt.x, lightY(lt, false), lt.r * 1.1)) {
+        Room lb = L.rooms.get(0);
+        double pulse = 0; // the web heartbeat pulse is switched off for good
+        for (Level.Light lt : L.lights) {
+            if (!inView(lt.x, lt.y, lt.r)) {
                 continue;
             }
             boolean torch = "torch".equals(lt.kind);
             double fl = "jelly".equals(lt.kind) ? 1 + Math.sin(time * 2.2 + lt.f) * .1 : (torch || standLamp(lt)) ? 1 + Math.sin(time * 9 + lt.f) * .04 + Math.sin(time * 23 + lt.f) * .03 : 1;
             hole(lt.x, lightY(lt, false), lt.r * fl, .9);
+        }
+        hole(lb.ccx, lb.ccy - 32, L.li == 4 ? 150 + pulse * 40 : 170, .85);
+        if (L.li == 4) {
+            for (int y = ty0; y <= ty1; y++) {
+                for (int x = tx0; x <= tx1; x++) {
+                    if (L.tiles[L.idx(x, y)] == Level.PIT) {
+                        hole(x * 32 + 16, y * 32 + 16, 44, .5);
+                    }
+                }
+            }
         }
         for (Level.Tower t : L.towers) {
             if ("cloud".equals(t.st) || "warn".equals(t.st)) {
@@ -1187,6 +1402,15 @@ final class MapRenderer {
             }
         }
         amb.holes(this, this::hole);
+        this.cur.holes(this, this::hole);
+        xb.boomHoles(this::hole);
+        if (L.li == 4) { // the clash of the demon statues' swords lights up the doorway
+            for (Gates.Gate gt : gates.list) {
+                if (inView(gt.cx, gt.cy, 200)) {
+                    gates.gateHoles(gt, this::hole);
+                }
+            }
+        }
         for (Prop p : L.props) { // props that glow (web d.light)
             Object[] pl = HdProps.light(p);
             if (pl != null && inView(p.x, p.y, 110)) {
@@ -1199,16 +1423,54 @@ final class MapRenderer {
         if (L.portal != null) {
             hole(L.portal[0], L.portal[1], 140, 1);
         }
+        if (L.li == 4 && pulse > 0) {
+            for (Level.Light lt : L.lights) {
+                if (inView(lt.x, lt.y, lt.r)) {
+                    hole(lt.x, lt.y + 20, lt.r * .6, pulse * .25);
+                }
+            }
+        }
+        lightPass(w, h, px, py, fullR, fog);
         // coloured glow around flames, lava, poison and crystals (a soft tint, never a full-screen filter)
-        staticLighting.drawGlows(d, camX, camY, ks, w, h);
-        // Cluster art discovers its glow positions lazily on the first draw.
+        for (Level.Light lt : L.lights) {
+            if (inView(lt.x, lt.y, lt.r)) {
+                boolean torch = "torch".equals(lt.kind);
+                glow(lt.x, lightY(lt, true), lt.r * .8, lt.c, "pool".equals(lt.kind) ? .18 : torch ? .24 : .16);
+            }
+        }
+        if (L.li == 4) {
+            for (int y = ty0; y <= ty1; y++) {
+                for (int x = tx0; x <= tx1; x++) {
+                    if (L.tiles[L.idx(x, y)] == Level.PIT) {
+                        glow(x * 32 + 16, y * 32 + 16, 30, 0xFF7A2E, .12);
+                    }
+                }
+            }
+        }
         if (L.li == 3 || L.li == 4) {
             for (Clusters.Cl c : clusters.list) {
                 for (double[] q : c.glows) {
-                    glow(q[0], q[1], L.li == 3 ? 34 : 26,
-                            L.li == 3 ? 0xB060FF : 0xFF6A2A, L.li == 3 ? .2 : .17);
+                    if (inView(q[0], q[1], 40)) {
+                        glow(q[0], q[1], L.li == 3 ? 34 : 26, L.li == 3 ? 0xB060FF : 0xFF6A2A, L.li == 3 ? .2 : .17);
+                    }
                 }
             }
+        }
+        if (L.li == 3) {
+            for (int y = ty0; y <= ty1; y++) {
+                for (int x = tx0; x <= tx1; x++) {
+                    if (L.tiles[L.idx(x, y)] == Level.PIT) {
+                        glow(x * 32 + 16, y * 32 + 16, 26, 0xC060FF, .07);
+                    }
+                }
+            }
+        }
+        if (L.li == 2) {
+            glow(lb.ccx, lb.ccy - 36, 80, 0xBFEFFF, .22);
+        } else if (L.li == 4) {
+            glow(lb.ccx, lb.ccy - 32, 120, 0xD1263A, .15 + pulse * .25);
+        } else if (L.li == 0) {
+            glow(lb.ccx, lb.ccy - 12, 90, 0xFF9A30, .25);
         }
         for (Gates.Gate gt : gates.list) {
             if (inView(gt.cx, gt.cy, 90)) {
@@ -1221,8 +1483,11 @@ final class MapRenderer {
             }
         }
         xb.boomGlows(this::glow);
+        Atmos.glows(this, L, camX, camY, vw / k, vh / k, time, this::glow);
         amb.glows(this, this::glow, time);
-        this.cur.glows(this, this::glow);
+        this.cur.glows(this, this::glow, time);
+        corr.glows(this, this::glow, time);
+        eggs.glows(this, this::glow, time);
         for (Prop p : L.props) {
             Object[] pl = HdProps.light(p);
             if (pl != null && inView(p.x, p.y, 70)) {
@@ -1240,24 +1505,409 @@ final class MapRenderer {
         if (L.portal != null) {
             glow(L.portal[0], L.portal[1], 90, L.th.light, .35);
         }
-        // fog: areas not discovered yet are pitch black
-        d.setComposite(AlphaComposite.SrcOver);
-        d.setColor(Color.BLACK);
-        int x0 = Math.max(0, (int) Math.floor(camX / 32) - 1), y0 = Math.max(0, (int) Math.floor(camY / 32) - 1);
-        int x1 = Math.min(L.W - 1, (int) Math.floor((camX + vw / k) / 32) + 1), y1 = Math.min(L.H - 1, (int) Math.floor((camY + vh / k) / 32) + 1);
-        for (int y = y0; y <= y1; y++) {
-            for (int x = x0; x <= x1; x++) {
-                if (!tileVisible(x, y)) {
-                    int X = (int) Math.floor((x * 32 - camX) * ks), Y = (int) Math.floor((y * 32 - camY) * ks);
-                    int X2 = (int) Math.floor(((x + 1) * 32 - camX) * ks), Y2 = (int) Math.floor(((y + 1) * 32 - camY) * ks);
-                    d.fillRect(X, Y, Math.max(1, X2 - X), Math.max(1, Y2 - Y));
+        d.dispose();
+        hd = null;
+        if (fog) {
+            trim(w, h);
+        }
+        blit(g2, w, h, sc);
+    }
+
+    // ---------------------------------------------------------------- what the player sees (see Sight)
+
+    /** per pixel of the dark layer: how much of it shows (255 = a lit area, 128 = dimmed, 0 = unseen) */
+    private byte[] vis;
+    private int[] lpTx = new int[0], lpPc;
+    private double[] lpBx, lpDx2;
+
+    /**
+     * Gives every pixel of the dark layer the darkness of the area under it. A room is bright and the player's light
+     * reaches past the screen edges; a corridor is a dark tunnel where the light closes in to about 70% and the lamps
+     * light the way; an area the player is not in gets no darkness here (the block mask dims or hides it instead).
+     * While a change spreads through an area its blocks switch from one look to the other one by one.
+     */
+    private void lightPass(int w, int h, double px, double py, double fullR, boolean fog) {
+        int[] buf = ((java.awt.image.DataBufferInt) dark.getRaster().getDataBuffer()).getData();
+        Sight S = sight;
+        int[] A = S.A, B = S.A2, sub = S.sub;
+        int W = L.W, H = L.H, NR = S.NR, curType = S.curA >= NR ? 1 : 0;
+        double inv = 1 / ks, dkRoom = L.th.dark, dkLobby = dkRoom * .8, dkCorr = Math.min(.86, L.th.dark * 1.45);
+        double rR = fullR * 1.5, rC = fullR * .7, iR2 = 1 / (rR * rR), iC2 = 1 / (rC * rC);
+        if (lpTx.length < w) {
+            lpTx = new int[w];
+            lpPc = new int[w];
+            lpBx = new double[w];
+            lpDx2 = new double[w];
+        }
+        for (int i = 0; i < w; i++) {
+            double mx = camX + (i + .5) * inv;
+            int tx = (int) Math.floor(mx / 32);
+            double off = mx - tx * 32;
+            lpTx[i] = tx < 0 || tx >= W ? -1 : tx;
+            lpPc[i] = off < 12 ? 0 : off < 20 ? 1 : 2;
+            lpBx[i] = Sight.mid(mx);
+            lpDx2[i] = (mx - px) * (mx - px);
+        }
+        for (int j = 0; j < h; j++) {
+            double my = camY + (j + .5) * inv, by = Sight.mid(my), dy2 = (my - py) * (my - py);
+            int ty = (int) Math.floor(my / 32), o = j * w;
+            boolean rowIn = ty >= 0 && ty < H;
+            double offY = my - ty * 32;
+            int pr = offY < 12 ? 0 : offY < 20 ? 3 : 6;
+            for (int i = 0; i < w; i++, o++) {
+                int a = -1, b = -1;
+                if (rowIn && lpTx[i] >= 0) {
+                    int kk = ty * W + lpTx[i], s = sub[kk];
+                    if (s < 0) {
+                        a = A[kk];
+                        b = B[kk];
+                    } else {
+                        a = S.pieceA(s, pr + lpPc[i]);
+                        b = S.pieceB(s, pr + lpPc[i]);
+                    }
+                }
+                double f = 1;
+                int type;
+                if (!fog) {
+                    type = a < 0 ? curType : a < NR ? 0 : 1;
+                } else if (a < 0) {
+                    vis[o] = 0;
+                    buf[o] = 0;
+                    continue;
+                } else {
+                    S.eval(a, lpBx[i], by);
+                    double dk = S.eD;
+                    f = S.eF;
+                    if (b >= 0 && dk > 0) {
+                        S.eval(b, lpBx[i], by);
+                        if (S.eD < dk || (S.eD == dk && S.eF > f)) {
+                            dk = S.eD;
+                            f = S.eF;
+                            a = b;
+                        }
+                    }
+                    vis[o] = (byte) (int) (255 * (1 - dk) + .5);
+                    if (f <= 0) {
+                        buf[o] = 0;
+                        continue;
+                    }
+                    type = a < NR ? 0 : 1;
+                }
+                double amb, u2 = lpDx2[i] + dy2;
+                if (type == 0) {
+                    amb = a == 0 ? dkLobby : dkRoom;
+                    u2 *= iR2;
+                } else {
+                    amb = dkCorr;
+                    u2 *= iC2;
+                }
+                if (u2 <= .1764) { // inside the fully clear middle of the player's light (42% of its radius)
+                    buf[o] = 0;
+                    continue;
+                }
+                double m = amb * f;
+                if (u2 < 1) {
+                    double t = (Math.sqrt(u2) - .42) / .58;
+                    m *= t * t * (3 - 2 * t);
+                }
+                int im = (int) (m * 256), p = buf[o];
+                buf[o] = ((((p >>> 8) & 0xFF00FF) * im) & 0xFF00FF00) | ((((p & 0xFF00FF) * im) >>> 8) & 0xFF00FF);
+            }
+        }
+    }
+
+    /** the darkness of the player's own area at a map point (the same numbers as lightPass), for things drawn over the mask */
+    private double lightAt(int area, double x, double y, double px, double py, double fullR) {
+        boolean room = area < sight.NR;
+        double amb = room ? (area == 0 ? L.th.dark * .8 : L.th.dark) : Math.min(.86, L.th.dark * 1.45), R = fullR * (room ? 1.5 : .7);
+        double u = Math.hypot(x - px, y - py) / R;
+        if (u <= .42) {
+            return 0;
+        }
+        if (u >= 1) {
+            return amb;
+        }
+        double t = (u - .42) / .58;
+        return amb * t * t * (3 - 2 * t);
+    }
+
+    /** the coloured glows fade with the area they fall on: half over a dimmed room, nothing over what is unseen */
+    private void trim(int w, int h) {
+        int[] buf = ((java.awt.image.DataBufferInt) dark.getRaster().getDataBuffer()).getData();
+        for (int o = 0, n = w * h; o < n; o++) {
+            int v = vis[o] & 255, p = buf[o];
+            if (v == 255 || p == 0) {
+                continue;
+            }
+            if (v == 0) {
+                buf[o] = 0;
+                continue;
+            }
+            int im = v + (v >> 7);
+            buf[o] = ((((p >>> 8) & 0xFF00FF) * im) & 0xFF00FF00) | ((((p & 0xFF00FF) * im) >>> 8) & 0xFF00FF);
+        }
+    }
+
+    private interface Blk {
+        void at(double x0, double y0, double x1, double y1, int al);
+    }
+
+    /** darkness 0..255 of a tile piece that belongs to areas a and b (the lighter one counts), at a block centre */
+    private int dk255(int a, int b, double bx, double by) {
+        if (a < 0) {
+            return 255;
+        }
+        double d = sight.dark(a, bx, by);
+        if (b >= 0 && d > 0) {
+            d = Math.min(d, sight.dark(b, bx, by));
+        }
+        return (int) (d * 255 + .5);
+    }
+
+    private final int[] cellAl = new int[64];
+
+    /**
+     * Walks the tiles x0..x1, y0..y1 and reports every stretch that is not fully lit as a rectangle in map units with
+     * its darkness 0..255. Plain tiles are joined along the row; a wall tile whose pieces belong to different areas is
+     * reported piece by piece, and a tile a change is spreading through block by block.
+     */
+    private void darkRuns(int x0, int y0, int x1, int y1, Blk f) {
+        Sight S = sight;
+        int W = L.W, H = L.H;
+        for (int ty = y0; ty <= y1; ty++) {
+            int run = 0, runX = x0;
+            for (int tx = x0; tx <= x1 + 1; tx++) {
+                int al;
+                if (tx > x1) {
+                    al = -1;
+                } else if (tx < 0 || ty < 0 || tx >= W || ty >= H) {
+                    al = 255;
+                } else {
+                    int kk = ty * W + tx, a = S.A[kk], b = S.A2[kk];
+                    if (S.sub[kk] >= 0 || (a >= 0 && S.busy(a)) || (b >= 0 && S.busy(b))) {
+                        al = -2;
+                    } else {
+                        al = dk255(a, b, 0, 0);
+                    }
+                }
+                if (al != run) {
+                    if (run > 0) {
+                        f.at(runX * 32.0, ty * 32.0, tx * 32.0, ty * 32.0 + 32, run);
+                    }
+                    run = al;
+                    runX = tx;
+                }
+                if (al == -2) {
+                    inside(tx, ty, f);
+                    run = 0;
+                    runX = tx + 1;
                 }
             }
         }
-        d.dispose();
-        hd = null;
-        // Interpolate premultiplied pixels once, then use Java2D's inexpensive 1:1 alpha blit.
-        g2.drawImage(lightmapScaler.scale(dark, vw, vh), 0, 0, null);
+    }
+
+    private static final int[] CUT3 = {0, 12, 20, 32};
+
+    /** one tile in detail: its 3 x 3 wall pieces, or 8-unit blocks (4-unit cells where pieces and blocks mix) while a change spreads */
+    private void inside(int tx, int ty, Blk f) {
+        Sight S = sight;
+        int kk = ty * L.W + tx, s = S.sub[kk], n;
+        double X = tx * 32.0, Y = ty * 32.0;
+        boolean busy = false;
+        if (s < 0) {
+            busy = true;
+        } else {
+            for (int p = 0; p < 9 && !busy; p++) {
+                int a = S.pieceA(s, p), b = S.pieceB(s, p);
+                busy = (a >= 0 && S.busy(a)) || (b >= 0 && S.busy(b));
+            }
+        }
+        int[] al = cellAl;
+        if (!busy) {
+            n = 3;
+            for (int p = 0; p < 9; p++) {
+                al[p] = dk255(S.pieceA(s, p), S.pieceB(s, p), 0, 0);
+            }
+        } else {
+            n = s < 0 ? 4 : 8;
+            double cs = 32.0 / n;
+            for (int cy = 0; cy < n; cy++) {
+                double by = Sight.mid(Y + (cy + .5) * cs);
+                int pr = s < 0 ? 0 : (cy < 3 ? 0 : cy < 5 ? 3 : 6);
+                for (int cx = 0; cx < n; cx++) {
+                    double bx = Sight.mid(X + (cx + .5) * cs);
+                    if (s < 0) {
+                        al[cy * n + cx] = dk255(S.A[kk], S.A2[kk], bx, by);
+                    } else {
+                        int p = pr + (cx < 3 ? 0 : cx < 5 ? 1 : 2);
+                        al[cy * n + cx] = dk255(S.pieceA(s, p), S.pieceB(s, p), bx, by);
+                    }
+                }
+            }
+        }
+        for (int r = 0; r < n; ) {
+            int r2 = r + 1;
+            rows:
+            while (r2 < n) {
+                for (int c = 0; c < n; c++) {
+                    if (al[r2 * n + c] != al[r * n + c]) {
+                        break rows;
+                    }
+                }
+                r2++;
+            }
+            double ya = Y + (n == 3 ? CUT3[r] : r * 32.0 / n), yb = Y + (n == 3 ? CUT3[r2] : r2 * 32.0 / n);
+            for (int c = 0; c < n; ) {
+                int c2 = c + 1, v = al[r * n + c];
+                while (c2 < n && al[r * n + c2] == v) {
+                    c2++;
+                }
+                if (v > 0) {
+                    f.at(X + (n == 3 ? CUT3[c] : c * 32.0 / n), ya, X + (n == 3 ? CUT3[c2] : c2 * 32.0 / n), yb, v);
+                }
+                c = c2;
+            }
+            r = r2;
+        }
+    }
+
+    private static final Color[] BLACKA = new Color[256];
+
+    private static Color blackA(int al) {
+        Color c = BLACKA[al];
+        if (c == null) {
+            c = new Color(0, 0, 0, al);
+            BLACKA[al] = c;
+        }
+        return c;
+    }
+
+    /** hard-edged darkness over everything the player cannot see: black, half dark, or the steps of a spreading change */
+    private void areaMask(Graphics2D g2) {
+        int x0 = (int) Math.floor(camX / 32), y0 = (int) Math.floor(camY / 32);
+        int x1 = (int) Math.floor((camX + vw / k) / 32), y1 = (int) Math.floor((camY + vh / k) / 32);
+        darkRuns(x0, y0, x1, y1, (ax, ay, bx, by, al) -> {
+            int X = sx(ax), Y = sy(ay);
+            g2.setColor(al >= 255 ? Color.BLACK : blackA(al));
+            g2.fillRect(X, Y, sx(bx) - X, sy(by) - Y);
+        });
+    }
+
+    private BufferedImage doorIm;
+    private final List<double[]> doorRects = new ArrayList<>();
+
+    /**
+     * A door belongs to both of its sides. Wherever the block mask has covered part of one (a raised door block over the
+     * unseen corridor behind it, the head of a level 5 statue against the black wall, a block standing over a dimmed room),
+     * the door is drawn again on top, as bright as its better lit side, so it always shows whole and nothing else does.
+     */
+    private void doorsOver(Graphics2D g2, double time, double px, double py, double fullR) {
+        Sight S = sight;
+        for (Gates.Gate gt : gates.list) {
+            double[] bb = gates.bounds(gt);
+            if (bb[2] < camX || bb[3] < camY || bb[0] > camX + vw / k || bb[1] > camY + vh / k) {
+                continue;
+            }
+            // how dark the door itself is: its better lit side, at the middle of the doorway
+            int co = L.corrOf[L.idx(gt.x0, gt.y0)], area = gt.r.id;
+            double mx = Sight.mid(gt.cx), my = Sight.mid(gt.cy);
+            S.eval(area, mx, my);
+            double D = S.eD, F = S.eF;
+            if (co >= 0) {
+                S.eval(S.NR + co, mx, my);
+                if (S.eD < D || (S.eD == D && S.eF > F)) {
+                    D = S.eD;
+                    F = S.eF;
+                    area = S.NR + co;
+                }
+            }
+            if (D > .99) {
+                continue;
+            }
+            int lim = (int) (D * 255 + .5) + 2;
+            doorRects.clear();
+            darkRuns((int) Math.floor(bb[0] / 32), (int) Math.floor(bb[1] / 32), (int) Math.floor(bb[2] / 32), (int) Math.floor(bb[3] / 32), (ax, ay, bx, by, al) -> {
+                if (al > lim) {
+                    doorRects.add(new double[]{ax, ay, bx, by});
+                }
+            });
+            if (doorRects.isEmpty()) {
+                continue;
+            }
+            int X0 = Math.max(0, sx(bb[0])), Y0 = Math.max(0, sy(bb[1])), X1 = Math.min(vw, sx(bb[2]) + 1), Y1 = Math.min(vh, sy(bb[3]) + 1);
+            int iw = X1 - X0, ih = Y1 - Y0;
+            if (iw <= 0 || ih <= 0) {
+                continue;
+            }
+            if (doorIm == null || doorIm.getWidth() < iw || doorIm.getHeight() < ih) {
+                doorIm = new BufferedImage(Math.max(iw, doorIm == null ? 0 : doorIm.getWidth()), Math.max(ih, doorIm == null ? 0 : doorIm.getHeight()), BufferedImage.TYPE_INT_ARGB);
+            }
+            Graphics2D q = doorIm.createGraphics();
+            q.setComposite(AlphaComposite.Clear);
+            q.fillRect(0, 0, iw, ih);
+            q.setComposite(AlphaComposite.SrcOver);
+            q.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            q.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            java.awt.geom.Path2D.Float clip = new java.awt.geom.Path2D.Float();
+            for (double[] r : doorRects) {
+                int rx = sx(r[0]) - X0, ry = sy(r[1]) - Y0;
+                clip.append(new java.awt.Rectangle(rx, ry, sx(r[2]) - X0 - rx, sy(r[3]) - Y0 - ry), false);
+            }
+            q.clipRect(0, 0, iw, ih);
+            q.clip(clip);
+            q.translate(-X0, -Y0);
+            Graphics2D was = g;
+            boolean wasFree = free;
+            g = q;
+            free = false;
+            if (Gates.side(gt)) {
+                gates.drawGateS(this, gt, time);
+            } else {
+                gates.drawGateF(this, gt, time, px, py);
+            }
+            bA(1);
+            g = was;
+            free = wasFree;
+            // the same darkness the rest of the door has: its side's own light, and half dark if that side is only dimmed
+            double dk = 1 - (1 - D) * (1 - F * lightAt(area, gt.cx, gt.cy, px, py, fullR));
+            if (dk > .01) {
+                q.setTransform(new java.awt.geom.AffineTransform());
+                q.setClip(0, 0, iw, ih);
+                q.setComposite(AlphaComposite.SrcAtop.derive((float) Math.min(1, dk)));
+                q.setColor(col(SHADE[L.li]));
+                q.fillRect(0, 0, iw, ih);
+            }
+            q.dispose();
+            g2.drawImage(doorIm, X0, Y0, X1, Y1, 0, 0, iw, ih, null);
+        }
+    }
+
+    /**
+     * Put the dark layer on screen, smoothly scaled up. A graphics card does the scaling for free; without one (drawing
+     * into a BufferedImage) the layer is scaled here with a fast 4x bilinear pass and drawn unscaled, which is much cheaper.
+     */
+    private void blit(Graphics2D g2, int w, int h, int sc) {
+        boolean gpu;
+        try {
+            gpu = g2.getDeviceConfiguration().getImageCapabilities().isAccelerated();
+        } catch (RuntimeException e) {
+            gpu = false;
+        }
+        if (gpu || sc != 4) {
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g2.drawImage(dark, 0, 0, w * sc, h * sc, null);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            return;
+        }
+        int W = w * 4, H = h * 4;
+        if (full == null || full.getWidth() != W || full.getHeight() != H) {
+            full = new BufferedImage(W, H, BufferedImage.TYPE_INT_ARGB_PRE);
+            hrow = new int[h * W];
+        }
+        int[] src = ((java.awt.image.DataBufferInt) dark.getRaster().getDataBuffer()).getData();
+        int[] dst = ((java.awt.image.DataBufferInt) full.getRaster().getDataBuffer()).getData();
+        Upscale.x4(src, w, h, hrow, dst);
+        g2.drawImage(full, 0, 0, null);
     }
 
     private double ks;
@@ -1266,9 +1916,9 @@ final class MapRenderer {
     private static final Map<Integer, BufferedImage> GLOWS = new HashMap<>();
 
     /** Pre-drawn soft light (same gradient as the web: 1 → .6 at 55% → 0). Cutting it out of the dark layer is cheap. */
-    static BufferedImage holeImg() {
+    private static BufferedImage holeImg() {
         if (HOLE == null) {
-            HOLE = new BufferedImage(96, 96, BufferedImage.TYPE_INT_ARGB_PRE);
+            HOLE = new BufferedImage(96, 96, BufferedImage.TYPE_INT_ARGB);
             Graphics2D q = HOLE.createGraphics();
             q.setPaint(new RadialGradientPaint(48f, 48f, 48f, new float[]{0f, .55f, 1f},
                     new Color[]{new Color(0, 0, 0, 255), new Color(0, 0, 0, 153), new Color(0, 0, 0, 0)}));
@@ -1278,11 +1928,11 @@ final class MapRenderer {
         return HOLE;
     }
 
-    static BufferedImage glowImg(int rgb) {
+    private static BufferedImage glowImg(int rgb) {
         int c = rgb & 0xFFFFFF;
         BufferedImage im = GLOWS.get(c);
         if (im == null) {
-            im = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB_PRE);
+            im = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
             Graphics2D q = im.createGraphics();
             q.setPaint(new RadialGradientPaint(32f, 32f, 32f, new float[]{0f, 1f}, new Color[]{new Color(c | 0xFF000000, true), new Color(c, true)}));
             q.fillRect(0, 0, 64, 64);

@@ -230,7 +230,7 @@ public class Necromancer extends Monster {
     private double projectileAngle = 0;
     private double projectileTravelled = 0;
     private long projectileStartTime = 0;
-    private long lastProjectileTick = System.currentTimeMillis();
+    private long lastProjectileTick = now();
 
     // Vòng nổ sau khi linh hồn trúng / hết tầm
     private boolean impactActive = false;
@@ -482,7 +482,7 @@ public class Necromancer extends Monster {
 
     private void updateAttack() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Đang nghỉ giữa hai đòn
         if (castType == CastType.NONE) {
@@ -585,7 +585,7 @@ public class Necromancer extends Monster {
     // nên Player chạy ngang là né được.
     private void fireProjectile() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         int side = facingLeft ? -1 : 1;
 
@@ -624,7 +624,7 @@ public class Necromancer extends Monster {
 
     private void updateProjectile() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Giới hạn bước thời gian để lag không làm đạn nhảy xuyên qua Player
         long dtMs = Math.min(now - lastProjectileTick, 50);
@@ -680,7 +680,7 @@ public class Necromancer extends Monster {
         impactActive = true;
         impactX = projectileX;
         impactY = projectileY;
-        impactStartTime = System.currentTimeMillis();
+        impactStartTime = now();
     }
 
     private double distanceToPlayer() {
@@ -711,14 +711,14 @@ public class Necromancer extends Monster {
 
     private int getSpawnFrameIndex() {
 
-        int index = (int) ((System.currentTimeMillis() - castStartTime) / SPAWN_FRAME_MS);
+        int index = (int) ((now() - castStartTime) / SPAWN_FRAME_MS);
 
         return clamp(index, SPAWN_COUNT);
     }
 
     private BufferedImage getCurrentFrame() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         switch (state) {
 
@@ -776,7 +776,7 @@ public class Necromancer extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;
@@ -887,7 +887,7 @@ public class Necromancer extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         Object oldHint = g2.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
 

@@ -40,13 +40,15 @@ final class Ponds {
         G = Clusters.mkRng(Clusters.H2(sd, L.W * 7 + L.H * 3));
         if (L.li == 2) {
             gen();
+            fountains();
             reefDecor();
             seaProps();
+            sand();
         }
     }
 
     private boolean free(double x, double y, double rad) {
-        for (Prop p : L.props) { double rr = p.r + rad + 8; if ((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) <= rr * rr) return false; }
+        for (Prop p : L.props) { double rr = p.r + rad + ("fountain".equals(p.kind) ? 1.3 * T : 8); if ((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) <= rr * rr) return false; }
         return true;
     }
 
@@ -143,6 +145,66 @@ final class Ponds {
             if (!free(x, y, R + 2) || nearCandle(x, y, 34) || inAny(x, y, R + 18)) continue;
             if ("lobby".equals(r.type) && Math.hypot(x - L.spawnX, y - L.spawnY) < 3 * T) continue;
             return new double[]{x, y};
+        }
+        return null;
+    }
+
+    /**
+     * A few stone fountains (see Fountain) in the medium and large rooms: away from the room centre, the doors, the pools and
+     * the cover, with at least 1.5 tiles of free floor all around so the room stays easy to cross. Small loose props
+     * in the way are removed.
+     */
+    private void fountains() {
+        List<Room> rs = new ArrayList<>();
+        for (Room r : L.rooms) if ("medium".equals(r.type) || "large".equals(r.type)) rs.add(r);
+        shuffle(rs);
+        int placed = 0, want = Math.min(4, 2 + (G.n() < .5 ? 1 : 0));
+        for (int pass = 0; pass < 2 && placed < want; pass++) {
+            for (Room r : rs) {
+                if (placed >= want) break;
+                boolean has = false;
+                for (Prop q : L.props) if ("fountain".equals(q.kind) && L.roomOf(q.x, q.y) == r) has = true;
+                if (has && (pass == 0 || !"large".equals(r.type))) continue;
+                double[] s = fountainSpot(r);
+                if (s == null) continue;
+                Prop p = new Prop("fountain", s[0], s[1]);
+                p.wob = G.n() * 6;
+                L.props.removeIf(q -> q.grp == null && (q.block ? PONDRM.contains(q.kind) && Math.hypot(q.x - s[0], q.y - s[1]) < 28 + q.r + 1.3 * T
+                        : Math.hypot(q.x - s[0], q.y - s[1]) < 28 + q.r + 10));
+                L.props.add(p);
+                placed++;
+            }
+        }
+    }
+
+    private double[] fountainSpot(Room r) {
+        List<double[]> cand = new ArrayList<>();
+        for (int ty = r.y0 + 3; ty <= r.y0 + r.h - 3; ty++) for (int tx = r.x0 + 3; tx <= r.x0 + r.w - 3; tx++) {
+            double x = tx * T, y = ty * T + 8, dc = Math.hypot(x - r.ccx, y - r.ccy);
+            if (dc < 2.4 * T) continue;
+            cand.add(new double[]{x, y, Math.abs(dc - 3.6 * T) + G.n() * T});
+        }
+        cand.sort((a, b) -> Double.compare(a[2], b[2]));
+        double R = 28, M = R + 1.5 * T;
+        for (double[] c : cand) {
+            double x = c[0], y = c[1];
+            boolean ok = true;
+            for (int ty = (int) Math.floor((y - M) / T); ty <= (int) Math.floor((y + M) / T) && ok; ty++) for (int tx = (int) Math.floor((x - M) / T); tx <= (int) Math.floor((x + M) / T); tx++) {
+                double nx = Util.clamp(x, tx * T, tx * T + T), ny = Util.clamp(y, ty * T, ty * T + T);
+                if (Math.hypot(nx - x, ny - y) >= M) continue;
+                if (tx < 1 || ty < 1 || tx >= L.W - 1 || ty >= L.H - 1) { ok = false; break; }
+                int q = L.idx(tx, ty);
+                if (L.tiles[q] != Level.FLOOR || L.owner[q] != r.id || L.doorOf[q] >= 0 || nearDoor(tx, ty, 1)) { ok = false; break; }
+            }
+            if (!ok || inAny(x, y, M) || nearCandle(x, y, M)) continue;
+            for (Prop q : L.props) { // loose small things get cleared away, real cover must leave a wide path
+                boolean small = (PONDRM.contains(q.kind) && q.grp == null) || !q.block;
+                if (!small && Math.hypot(q.x - x, q.y - y) < R + q.r + 1.3 * T) { ok = false; break; }
+                if ("fountain".equals(q.kind) && Math.hypot(q.x - x, q.y - y) < 7 * T) { ok = false; break; }
+            }
+            if (!ok) continue;
+            for (Level.Light l : L.lights) if (Math.hypot(l.x - x, l.y - y) < R + 20) { ok = false; break; }
+            if (ok) return new double[]{x, y};
         }
         return null;
     }
@@ -308,5 +370,32 @@ final class Ponds {
             }
             if (Math.floorMod((long) Math.floor(time * 2 + d.rot * 3), 5) == 0) M.bR(Math.round((d.x - ax * .3 * 2) / 2) * 2, Math.round((d.y - ay * .35 * 2) / 2) * 2, 1, 1, "#e0f4ff");
         }
+    }
+
+    /** web: small scattered sand patches (1-3 tiles each) in every room, never inside a pool */
+    private void sand() {
+        int W = L.W, N = W * L.H;
+        int[] S = new int[N];
+        boolean[] pondT = new boolean[N];
+        for (P d : list) {
+            int x0 = (int) Math.floor((d.x - d.rx * 1.3) / T), x1 = (int) Math.floor((d.x + d.rx * 1.3) / T), y0 = (int) Math.floor((d.y - d.ry * 1.3) / T), y1 = (int) Math.floor((d.y + d.ry * 1.3) / T);
+            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (x >= 0 && y >= 0 && x < W && y < L.H && in(d, x * T + 16, y * T + 16, 14)) pondT[L.idx(x, y)] = true;
+        }
+        int[] D4 = {1, -1, W, -W}, DD = {1 + W, -1 + W, 1 - W, -1 - W};
+        for (Room r : L.rooms) {
+            java.util.function.IntPredicate ok = m -> m >= 0 && m < N && L.tiles[m] == Level.FLOOR && L.owner[m] == r.id && !pondT[m];
+            int n = (int) Math.round(r.w * r.h / 45.0) + 1;
+            for (int i = 0, t = 0; i < n && t < n * 14; t++) {
+                int tx = r.x0 + 1 + (int) Math.floor(G.n() * (r.w - 2)), ty = r.y0 + 1 + (int) Math.floor(G.n() * (r.h - 2)), k = L.idx(tx, ty);
+                if (!ok.test(k) || S[k] != 0 || S[k + 1] != 0 || S[k - 1] != 0 || S[k + W] != 0 || S[k - W] != 0) continue;
+                i++;
+                boolean big = G.n() < .35;
+                S[k] = 255;
+                if (big || G.n() < .6) { int m = k + D4[(int) (G.n() * 4)]; if (ok.test(m)) S[m] = big ? 255 : 200; }
+                if (big) { int m = k + DD[(int) (G.n() * 4)]; if (ok.test(m)) S[m] = Math.max(S[m], 170); }
+                for (int dd : D4) if (G.n() < .3 && ok.test(k + dd)) S[k + dd] = Math.max(S[k + dd], 140);
+            }
+        }
+        L.sand = S;
     }
 }

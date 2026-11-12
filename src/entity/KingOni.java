@@ -225,7 +225,7 @@ public class KingOni extends Monster {
     private MonsterState lastState = MonsterState.IDLE;
 
     private long stateStartTime =
-            System.currentTimeMillis();
+            now();
 
     // Sprite gốc quay sang trái
     private boolean facingLeft = true;
@@ -412,7 +412,7 @@ public class KingOni extends Monster {
             lastState = state;
 
             stateStartTime =
-                    System.currentTimeMillis();
+                    now();
         }
     }
 
@@ -448,7 +448,7 @@ public class KingOni extends Monster {
 
     private Frame getCurrentFrame() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         long elapsed = now - stateStartTime;
 
@@ -622,7 +622,7 @@ public class KingOni extends Monster {
         }
 
         long now =
-                System.currentTimeMillis();
+                now();
 
         // --------------------------------------
         // Hiệu ứng chết

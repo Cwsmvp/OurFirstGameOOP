@@ -55,6 +55,8 @@ public class Player {
     private boolean moving;
     private double animationTime;
     private int animationFrame;
+    private double simulationTimeMillis;
+    private double stunUntilMillis;
 
     // ===== Khởi tạo Player =====
     public Player(KeyHandler keyHandler) {
@@ -154,8 +156,12 @@ public class Player {
     }
 
     public void update(double deltaSeconds, double movementSpeedMultiplier) {
-        int horizontal = (keyHandler.isRightPressed() ? 1 : 0) - (keyHandler.isLeftPressed() ? 1 : 0);
-        int vertical = (keyHandler.isDownPressed() ? 1 : 0) - (keyHandler.isUpPressed() ? 1 : 0);
+        simulationTimeMillis += Math.max(0, deltaSeconds) * 1000.0;
+        boolean movementLocked = movementSpeedMultiplier <= 0 || isStunned();
+        int horizontal = movementLocked ? 0
+                : (keyHandler.isRightPressed() ? 1 : 0) - (keyHandler.isLeftPressed() ? 1 : 0);
+        int vertical = movementLocked ? 0
+                : (keyHandler.isDownPressed() ? 1 : 0) - (keyHandler.isUpPressed() ? 1 : 0);
         boolean nextMoving = horizontal != 0 || vertical != 0;
 
         if (nextMoving != moving) {
@@ -173,7 +179,7 @@ public class Player {
         }
 
         // Xác định hướng nhìn
-        int horizontalFacing = keyHandler.horizontalFacing();
+        int horizontalFacing = movementLocked ? 0 : keyHandler.horizontalFacing();
 
         if (horizontalFacing < 0) {
             facing = Facing.LEFT;
@@ -230,14 +236,12 @@ public class Player {
         moveTo(Math.max(0, x + dx), Math.max(0, y + dy));
     }
     //stun 
-    private long stunUntil = 0;
-
     public void stun(long ms) {
-        stunUntil = Math.max(stunUntil, System.currentTimeMillis() + ms);
+        stunUntilMillis = Math.max(stunUntilMillis, simulationTimeMillis + Math.max(0, ms));
     }
 
     public boolean isStunned() {
-        return System.currentTimeMillis() < stunUntil;
+        return simulationTimeMillis < stunUntilMillis;
     }
 
     // ===== Lấy tọa độ Player =====
@@ -286,7 +290,7 @@ public class Player {
     // ===== Vẽ khiên và nhân vật =====
     public void draw(Graphics2D graphics) {
         int tileSize = GamePanel.TILE_SIZE;
-        int drawSize = tileSize + 28;
+        int drawSize = tileSize + 36;
         int drawOffset = (drawSize - tileSize) / 2;
 
         int drawX = (int) Math.round(x) - drawOffset;

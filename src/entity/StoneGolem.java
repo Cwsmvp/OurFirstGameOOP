@@ -200,7 +200,7 @@ public class StoneGolem extends Monster {
     private static final long EXPLOSION_MS = 650;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // Golem đang quay sang trái hay phải (sprite gốc quay sang phải)
     private boolean facingLeft = false;
@@ -309,7 +309,7 @@ public class StoneGolem extends Monster {
     private long lastActionEnd = 0;
     private long lastMeleeTime = 0;
     private long lastThrowTime = 0;
-    private long lastLaserTime = System.currentTimeMillis();
+    private long lastLaserTime = now();
 
     // Cờ "đã làm" trong một hành động (mỗi hành động chỉ làm một lần)
     private boolean actionDone = false;
@@ -643,7 +643,7 @@ public class StoneGolem extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -655,7 +655,7 @@ public class StoneGolem extends Monster {
 
         int side = facingLeft ? SIDE_LEFT : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (state == MonsterState.DEAD) {
 
@@ -1186,7 +1186,7 @@ public class StoneGolem extends Monster {
 
             hp = 0;
             state = MonsterState.DEAD;
-            deathStartTime = System.currentTimeMillis();
+            deathStartTime = now();
 
             action = Action.NONE;
             arms.clear();
@@ -1199,7 +1199,7 @@ public class StoneGolem extends Monster {
     }
 
     @Override
-    protected long now() { return System.currentTimeMillis(); }
+    protected long now() { return super.now(); }
 
     @Override public boolean crowdControlImmune() { return isCrowdControlImmune(); }
 
@@ -1246,7 +1246,7 @@ public class StoneGolem extends Monster {
     @Override
     public boolean isRemovalReady() {
         return state == MonsterState.DEAD
-                && System.currentTimeMillis() - deathStartTime >= deathAnimationDuration;
+                && now() - deathStartTime >= deathAnimationDuration;
     }
 
     // ==========================================
@@ -1254,7 +1254,7 @@ public class StoneGolem extends Monster {
     // ==========================================
 
     public boolean isArmed() {
-        return System.currentTimeMillis() < armedUntil;
+        return now() < armedUntil;
     }
 
     // Đập đất, cánh tay và laser đều lấy sát thương từ hàm này nên đều được tăng
@@ -1277,7 +1277,7 @@ public class StoneGolem extends Monster {
     @Override
     public void update() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Cánh tay đang bay và vụ nổ luôn chạy, kể cả khi Golem đang làm chiêu khác
         updateEffects(now);
@@ -1357,7 +1357,7 @@ public class StoneGolem extends Monster {
 
         if (state == MonsterState.DEAD) {
 
-            long elapsed = System.currentTimeMillis() - deathStartTime;
+            long elapsed = now() - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {
                 return;
@@ -1384,7 +1384,7 @@ public class StoneGolem extends Monster {
     // Quả cầu tích năng lượng ở tinh thể
     private void drawOrb(Graphics2D g2) {
 
-        long elapsed = System.currentTimeMillis() - actionStart;
+        long elapsed = now() - actionStart;
 
         BufferedImage orb = orbFrames[clampIndex(elapsed / CHARGE_FRAME_MS, orbFrames.length)];
 
@@ -1399,7 +1399,7 @@ public class StoneGolem extends Monster {
     // Tia laser: xoay theo hướng đã khóa, phần thân được kéo dài tới LASER_LENGTH
     private void drawBeam(Graphics2D g2) {
 
-        long elapsed = System.currentTimeMillis() - actionStart;
+        long elapsed = now() - actionStart;
 
         // Ô đầu (tia vừa bùng ra) chỉ hiện một lần, sau đó lặp các ô còn lại
         long step = elapsed / BEAM_FRAME_MS;
@@ -1465,7 +1465,7 @@ public class StoneGolem extends Monster {
     // Vụ nổ chỉ có một ảnh: phóng to nhanh rồi mờ dần
     private void drawExplosions(Graphics2D g2) {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         Composite oldComposite = g2.getComposite();
 

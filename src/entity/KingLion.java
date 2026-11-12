@@ -160,7 +160,7 @@ public class KingLion extends Monster {
     private static final long BLINK_TIME_MS = 600;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // KingLion đang quay sang trái hay phải (sprite gốc quay sang TRÁI)
     private boolean facingLeft = true;
@@ -173,7 +173,7 @@ public class KingLion extends Monster {
     private static final double DRAW_SCALE = 1.5;
 
     // Vẽ mượt hơn khi phóng không nguyên. Đặt false nếu muốn nét răng cưa kiểu pixel.
-    private static final boolean SMOOTH_SCALING = true;
+    private static final boolean SMOOTH_SCALING = false;
 
     private static final int GROUND_OFFSET = 0;
 
@@ -420,7 +420,7 @@ public class KingLion extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -805,7 +805,7 @@ public class KingLion extends Monster {
         // Đang tích năng lượng của chiêu gồng: nhận ít hơn 5% sát thương
         if (action == Action.GONG) {
 
-            long elapsed = System.currentTimeMillis() - actionStart;
+            long elapsed = now() - actionStart;
 
             if (elapsed < frameStart(GONG_FRAME_MS, GONG_CHARGE_FRAMES)) {
                 damage = (int) Math.round(damage * GONG_DAMAGE_TAKEN_MULT);
@@ -820,7 +820,7 @@ public class KingLion extends Monster {
 
             hp = 0;
             state = MonsterState.DEAD;
-            deathStartTime = System.currentTimeMillis();
+            deathStartTime = now();
 
             action = Action.NONE;
         }
@@ -833,7 +833,7 @@ public class KingLion extends Monster {
     @Override
     public void update() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         // Vụ nổ luôn chạy tiếp, kể cả khi KingLion đang làm chiêu khác hoặc vừa chết
         updateBurst(now);
@@ -1128,7 +1128,7 @@ public class KingLion extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         boolean drawBody = true;
 

@@ -77,7 +77,7 @@ public class BigMinotaur extends Monster {
     private MonsterState lastState = MonsterState.IDLE;
 
     private long stateStartTime =
-            System.currentTimeMillis();
+            now();
 
     private boolean facingLeft = false;
 
@@ -487,7 +487,7 @@ public class BigMinotaur extends Monster {
             lastState = state;
 
             stateStartTime =
-                    System.currentTimeMillis();
+                    now();
         }
     }
 
@@ -501,7 +501,7 @@ public class BigMinotaur extends Monster {
                 ? SIDE_LEFT
                 : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         long elapsed =
                 now - stateStartTime;
@@ -658,7 +658,7 @@ public class BigMinotaur extends Monster {
         if (state == MonsterState.DEAD) {
 
             long elapsed =
-                    System.currentTimeMillis()
+                    now()
                     - deathStartTime;
 
             if (elapsed >= deathAnimationDuration) {

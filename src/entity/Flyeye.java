@@ -84,13 +84,13 @@ public class Flyeye extends Monster {
     private static final long BLINK_TIME_MS = 600;
 
     private MonsterState lastState = MonsterState.IDLE;
-    private long stateStartTime = System.currentTimeMillis();
+    private long stateStartTime = now();
 
     // Vị trí hiện tại trong chu kỳ đập cánh (đơn vị: frame, số thực).
     // Cộng dồn theo thời gian nên khi đổi IDLE -> CHASE cánh không bị giật về frame 0,
     // chỉ đập nhanh lên.
     private double flapPosition = 0;
-    private long lastFlapTick = System.currentTimeMillis();
+    private long lastFlapTick = now();
 
     private boolean facingLeft = false;
 
@@ -299,7 +299,7 @@ public class Flyeye extends Monster {
 
     private void updateFlap() {
 
-        long now = System.currentTimeMillis();
+        long now = now();
         long dt = now - lastFlapTick;
         lastFlapTick = now;
 
@@ -317,7 +317,7 @@ public class Flyeye extends Monster {
 
         if (state != lastState) {
             lastState = state;
-            stateStartTime = System.currentTimeMillis();
+            stateStartTime = now();
         }
     }
 
@@ -325,7 +325,7 @@ public class Flyeye extends Monster {
 
         int side = facingLeft ? SIDE_LEFT : SIDE_RIGHT;
 
-        long now = System.currentTimeMillis();
+        long now = now();
         long elapsed = now - stateStartTime;
 
         switch (state) {
@@ -412,7 +412,7 @@ public class Flyeye extends Monster {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = now();
 
         if (state == MonsterState.DEAD) {
 

@@ -450,118 +450,252 @@ final class ClusterArt {
         c.cv = B.image();
     }
 
-    // ---- L4: dark-oak bookshelves joined with a big iron cauldron of bubbling purple brew, one block-all mass
-    static void shelfCauldron(Clusters C, Clusters.Cl c) {
-        Clusters.Buf B = C.new Buf(c);
-        Clusters.R R = Clusters.mkRng(c.seed);
-        int tw = B.tw, th = B.th;
-        Clusters.groundPatch(B, c, new String[]{"#1a1420", "#1e1826", "#221a2a", "#18121c"}, 2);
-        Clusters.footShadow(B);
+    // ---- L4: dark-oak bookshelves that follow the shape of the group (cauldrons are separate props, never part of a shelf).
+    //      Three kinds (Clusters.Cl.sk): 0 iron-bound and bullet-proof, 1 old and rickety (breaks after several shots),
+    //      2 overstuffed (books fall out when shot). stage redraws the same shelf more damaged / emptier.
+    static final String[] BOOK = {"#8a2a2a", "#2a4a7a", "#3a6a3a", "#7a5a2a", "#5a2a6a", "#a8843a", "#6a2a4a", "#2a5a5a", "#9a4a2a"};
+
+    /** the shelf units of a group: runs of tiles, two rows deep where the row below matches. {row0, row1, col0, col1} */
+    private static List<int[]> shelfBands(Clusters C, Clusters.Cl c, int tw, int th) {
         java.util.function.BiPredicate<Integer, Integer> has = (tx, ty) -> tx >= 0 && ty >= 0 && tx < tw && ty < th && C.id[(c.y0 + ty) * C.L.W + c.x0 + tx] == c.i;
-        class Band { int a0, a1, b0, b1; }
-        List<Band> bands = new ArrayList<>();
-        java.util.Set<String> used = new java.util.HashSet<>();
+        List<int[]> bands = new ArrayList<>();
+        java.util.Set<Integer> used = new java.util.HashSet<>();
         for (int a = 0; a < th; a++) {
             int b = 0;
             while (b < tw) {
-                if (!has.test(b, a) || used.contains(a + "," + b)) { b++; continue; }
+                if (!has.test(b, a) || used.contains(a * 1000 + b)) { b++; continue; }
                 int e = b;
-                while (e + 1 < tw && has.test(e + 1, a) && !used.contains(a + "," + (e + 1))) e++;
+                while (e + 1 < tw && has.test(e + 1, a) && !used.contains(a * 1000 + e + 1)) e++;
                 int a2 = a;
                 if (a + 1 < th) {
                     boolean ok = true;
-                    for (int q = b; q <= e; q++) if (!has.test(q, a + 1) || used.contains((a + 1) + "," + q)) ok = false;
+                    for (int q = b; q <= e; q++) if (!has.test(q, a + 1) || used.contains((a + 1) * 1000 + q)) ok = false;
                     if (ok) a2 = a + 1;
                 }
-                for (int aa = a; aa <= a2; aa++) for (int q = b; q <= e; q++) used.add(aa + "," + q);
-                Band bd = new Band(); bd.a0 = a; bd.a1 = a2; bd.b0 = b; bd.b1 = e;
-                bands.add(bd);
+                for (int aa = a; aa <= a2; aa++) for (int q = b; q <= e; q++) used.add(aa * 1000 + q);
+                bands.add(new int[]{a, a2, b, e});
                 b = e + 1;
             }
         }
-        bands.sort((p, q) -> p.a1 - q.a1);
-        String[] BOOK = {"#8a2a2a", "#2a4a7a", "#3a6a3a", "#7a5a2a", "#5a2a6a", "#a8843a", "#6a2a4a", "#2a5a5a", "#9a4a2a"};
-        List<double[]> pots = new ArrayList<>();
-        for (Band bd : bands) {
-            int x0 = bd.b0 * 16, x1 = (bd.b1 + 1) * 16 - 1, yb = (bd.a1 + 1) * 16 - 1, H = Math.min((bd.a1 - bd.a0 + 1) * 16 + 12, yb + CM - 1), yt = yb - H + 1;
-            for (int y = yt; y <= yb; y++) for (int x = x0; x <= x1; x++) B.put(x, y, "#140a10");
-            for (int x = x0 - 1; x <= x1 + 1; x++) { B.put(x, yt, "#7a5030"); B.put(x, yt + 1, "#5a3820"); B.put(x, yt + 2, "#2e1a0e"); }
-            for (int x = x0; x <= x1; x++) { B.put(x, yb, "#24140a"); B.put(x, yb - 1, "#3a2214"); }
+        bands.sort((p, q) -> p[1] - q[1]);
+        return bands;
+    }
+
+    private static void floorBook(Clusters.Buf B, Clusters.R R, int fx, int fy) {
+        String col = BOOK[ri(R, BOOK.length)];
+        if (R.n() < .35) { // lying open
+            for (int k = 0; k < 5; k++) { B.put(fx + k, fy, "#e8dcc0"); B.put(fx + k, fy + 1, k == 2 ? "#8a7a60" : "#d8ccb0"); }
+            B.put(fx - 1, fy + 1, col); B.put(fx + 5, fy + 1, col);
+        } else {
+            for (int k = 0; k < 5; k++) { B.put(fx + k, fy, col); B.put(fx + k, fy + 1, Clusters.mixHex(col, "#000000", .35)); }
+            B.put(fx + 4, fy, "#e8dcc0");
+        }
+    }
+
+    static void shelves(Clusters C, Clusters.Cl c) {
+        c.glows.clear();
+        c.anim = null;
+        if (c.dead) { shelfWreck(C, c); return; }
+        Clusters.Buf B = C.new Buf(c);
+        Clusters.R R = Clusters.mkRng(c.seed);
+        int kind = c.sk, st = c.stage, sdd = (int) (c.seed % 9973);
+        boolean old = kind == 1;
+        Clusters.groundPatch(B, c, new String[]{"#1a1420", "#1e1826", "#221a2a", "#18121c"}, 2);
+        Clusters.footShadow(B);
+        String top0 = old ? "#746250" : "#7a5030", top1 = old ? "#544434" : "#5a3820", top2 = old ? "#2c2118" : "#2e1a0e";
+        String post = old ? "#5e4c3a" : "#6a4428", postD = old ? "#32271c" : "#3a2214", board = old ? "#68563f" : "#7a5030", boardD = old ? "#3c2f24" : "#4a2c18";
+        String base0 = old ? "#201810" : "#24140a", base1 = old ? "#33281c" : "#3a2214", back = old ? "#120c0e" : "#140a10";
+        // gaps in the rows of books, in percent: more as the shelf is damaged or emptied
+        int gap = kind == 0 ? 3 : kind == 1 ? new int[]{18, 40, 64}[Math.min(2, st)] : new int[]{0, 28, 55, 84}[Math.min(3, st)];
+        List<double[]> magic = new ArrayList<>();
+        List<int[]> late = new ArrayList<>(); // floor books {x, y}, drawn after everything else so the random numbers above never shift
+        for (int[] bd : shelfBands(C, c, B.tw, B.th)) {
+            int x0 = bd[2] * 16, x1 = (bd[3] + 1) * 16 - 1, yb = (bd[1] + 1) * 16 - 1, H = (bd[1] - bd[0] + 1) * 16 + 11, yt = yb - H + 1, wide = bd[3] - bd[2] + 1;
+            for (int y = yt; y <= yb; y++) for (int x = x0; x <= x1; x++) B.put(x, y, back);
+            for (int x = x0 - 1; x <= x1 + 1; x++) { B.put(x, yt, top0); B.put(x, yt + 1, top1); B.put(x, yt + 2, top2); }
+            for (int x = x0; x <= x1; x++) { B.put(x, yb, base0); B.put(x, yb - 1, base1); }
             List<Integer> posts = new ArrayList<>();
             posts.add(x0); posts.add(x1 - 1);
             for (int x = x0 + 22 + ri(R, 4); x < x1 - 14; x += 20 + ri(R, 6)) posts.add(x);
-            for (int px : posts) for (int y = yt + 3; y < yb - 1; y++) { B.put(px, y, "#6a4428"); B.put(px + 1, y, "#3a2214"); }
+            for (int px : posts) for (int y = yt + 3; y < yb - 1; y++) { B.put(px, y, post); B.put(px + 1, y, postD); }
+            List<Integer> rows = new ArrayList<>();
             for (int sy = yt + 3; sy < yb - 3; sy += 10) {
                 int by = Math.min(yb - 3, sy + 9);
-                for (int x = x0 + 1; x < x1; x++) { if (posts.contains(x) || posts.contains(x - 1)) continue; B.put(x, by, "#7a5030"); B.put(x, by + 1, "#4a2c18"); }
+                rows.add(by);
+                for (int x = x0 + 1; x < x1; x++) { if (posts.contains(x) || posts.contains(x - 1)) continue; B.put(x, by, board); B.put(x, by + 1, boardD); }
                 int x = x0 + 2;
                 while (x < x1 - 2) {
                     if (posts.contains(x) || posts.contains(x - 1)) { x++; continue; }
-                    double r = R.n();
-                    if (r < .08) { x += 2 + ri(R, 2); continue; }
-                    if (r < .13) { B.put(x, by - 1, "#c8c0b0"); B.put(x, by - 2, "#c8c0b0"); B.put(x + 1, by - 1, "#e8e0d0"); B.put(x, by - 3, "#8a8a8a"); x += 3; continue; }
-                    if (r < .18) { B.put(x, by - 1, "#7a3ab0"); B.put(x, by - 2, "#b060f0"); B.put(x, by - 3, "#e0a0ff"); B.put(x, by - 4, "#a8a0a0"); x += 2; continue; }
-                    int w = R.n() < .3 ? 2 : 1, h = 4 + ri(R, 4);
+                    double r = R.n(), rw = R.n(), rl = R.n(), rm = R.n();
+                    int w = rw < .3 ? 2 : 1, h = 4 + ri(R, 4);
                     String col = BOOK[ri(R, BOOK.length)];
-                    boolean lean = R.n() < .1;
-                    for (int i = 0; i < w; i++) for (int k = 1; k <= h; k++)
-                        B.put(x + i + (lean && k > h / 2.0 ? 1 : 0), by - k, k == h ? "#e8dcc0" : (k == 2 && R.n() < .5 ? "#c8a050" : (i == 0 ? col : Clusters.mixHex(col, "#000000", .3))));
+                    boolean gone = Clusters.H2(x * 7 + sdd, by * 13 + 5) % 100 < gap;
+                    if (r < .05) { // a skull between the books
+                        if (!gone) { B.put(x, by - 1, "#c8c0b0"); B.put(x, by - 2, "#c8c0b0"); B.put(x + 1, by - 1, "#e8e0d0"); B.put(x, by - 3, "#8a8a8a"); }
+                        x += 3;
+                        continue;
+                    }
+                    if (r < .1) { // a potion bottle
+                        if (!gone) { B.put(x, by - 1, "#7a3ab0"); B.put(x, by - 2, "#b060f0"); B.put(x, by - 3, "#e0a0ff"); B.put(x, by - 4, "#a8a0a0"); }
+                        x += 2;
+                        continue;
+                    }
+                    if (gone) { // an empty slot; now and then a book has fallen flat in it
+                        if (Clusters.H2(x * 3 + sdd, by) % 6 == 0 && x + 3 < x1 - 2) { B.put(x, by - 1, col); B.put(x + 1, by - 1, col); B.put(x + 2, by - 1, "#e8dcc0"); }
+                        x += w;
+                        continue;
+                    }
+                    boolean lean = rl < (old ? .22 : .08), mag = kind == 2 && rm < .04 && h >= 5;
+                    for (int i = 0; i < w; i++) for (int k = 1; k <= h; k++) {
+                        String cc = k == h ? "#e8dcc0" : (k == 2 && Clusters.H2(x + i, by + k) % 2 == 0 ? "#c8a050" : (i == 0 ? col : Clusters.mixHex(col, "#000000", .3)));
+                        if (mag) cc = k == h ? "#ffffff" : k == h - 2 ? "#f4d8ff" : i == 0 ? "#c070ff" : "#8a3ad0";
+                        B.put(x + i + (lean && k > h / 2.0 ? 1 : 0), by - k, cc);
+                    }
+                    if (mag) magic.add(new double[]{x, by - h / 2.0});
+                    if (kind == 2 && st < 2 && Clusters.H2(x + sdd, by * 5) % 9 == 0) B.put(x, by - h - 1, "#f0e8d0"); // a loose sheet sticking out
                     x += w;
                 }
             }
-            int wide = bd.b1 - bd.b0 + 1;
-            if (wide >= 3 ? R.n() < .8 : R.n() < .5) {
-                int rw = Math.min(14, Math.max(7, wide * 8 - 3));
-                boolean left = R.n() < .5;
-                double cx = wide >= 3 ? (left ? x0 + rw + 2 : x1 - rw - 2) : (x0 + x1) / 2.0, cy = yb - 9;
-                for (int lx : new int[]{-rw + 3, 0, rw - 3}) for (int k = 0; k < 3; k++) B.put(cx + lx, yb - k + 1, "#121216");
-                for (int y = -10; y <= 10; y++) for (int x = -rw; x <= rw; x++) {
-                    double d = Math.pow((double) x / rw, 2) + Math.pow(y / 10.0, 2);
-                    if (d > 1) continue;
-                    B.put(cx + x, cy + y, d > .82 ? "#0e0e12" : (x < -rw * .35 && y < 0) ? "#4a4a56" : (x > rw * .3 || y > 4) ? "#18181e" : "#2a2a32");
+            if (kind == 0) { // an iron rail on top and an iron foot, straps at every post, rivets along the rail
+                for (int x = x0 - 1; x <= x1 + 1; x++) { B.put(x, yt, "#8e8e9c"); B.put(x, yt + 1, "#62626e"); B.put(x, yt + 2, "#34343e"); }
+                for (int x = x0; x <= x1; x++) { B.put(x, yb - 1, "#4e4e5a"); B.put(x, yb, "#2c2c36"); }
+                for (int x = x0 + 4; x < x1 - 3; x += 6) B.put(x, yt + 1, "#c8c8d4");
+                for (int px : posts) {
+                    for (int dx = -1; dx <= 2; dx++) { B.put(px + dx, yt, "#9a9aa8"); B.put(px + dx, yt + 1, "#5e5e6a"); B.put(px + dx, yt + 2, "#3a3a44"); B.put(px + dx, yb - 1, "#5e5e6a"); B.put(px + dx, yb, "#3a3a44"); }
+                    B.put(px, yt + 1, "#d0d0dc"); B.put(px + 1, yb - 1, "#a8a8b4");
+                    for (int by : rows) { B.put(px, by, "#6a6a76"); B.put(px + 1, by, "#3a3a44"); }
                 }
-                for (int x = -rw - 1; x <= rw + 1; x++) for (int y = -3; y <= 3; y++) {
-                    double d = Math.pow(x / (rw + 1.0), 2) + Math.pow(y / 3.0, 2);
-                    if (d > 1) continue;
-                    B.put(cx + x, cy - 9 + y, d > .55 ? (y < 0 ? "#6a6a76" : "#3a3a44") : (d > .3 ? "#5a2a8a" : (Clusters.H2(x + sd(c, 9), y) % 3 != 0 ? "#8a3ad0" : "#b860f0")));
+            } else if (kind == 1) { // cracks, a cobweb, a plank nailed across, a sagging board; worse with every stage
+                int nc = 1 + wide / 2 + st * 2;
+                for (int i = 0; i < nc; i++) {
+                    int cx = x0 + 3 + (int) (Clusters.H2(i * 31 + sdd, yb) % Math.max(1, x1 - x0 - 6)), len = 5 + (int) (Clusters.H2(i, sdd + yb) % 8) + st * 4;
+                    for (int k = 0; k < len && yt + k < yb - 1; k++) {
+                        cx += (int) (Clusters.H2(i * 7 + k, sdd) % 3) - 1;
+                        if (cx > x0 && cx < x1) B.put(cx, yt + k, "#0e0808");
+                    }
                 }
-                for (int dx : new int[]{-rw + 2, rw - 4}) { int n = 3 + ri(R, 4); for (int k = 0; k < n; k++) B.put(cx + dx, cy - 5 + k, k % 2 == 1 ? "#6a2aa0" : "#8a3ad0"); }
-                pots.add(new double[]{cx, cy - 9, rw});
-                c.glows.add(new double[]{c.x0 * 32 + cx * 2, c.y0 * 32 + (cy - 9) * 2});
+                boolean lf = sdd % 2 == 0;
+                for (int i = 0; i < 6; i++) {
+                    B.put(lf ? x0 + 2 + i : x1 - 2 - i, yt + 3 + i, "#8a8494");
+                    if (i == 2 || i == 4) for (int k = 0; k < i; k++) B.put(lf ? x0 + 2 + k : x1 - 2 - k, yt + 3 + i - k, "#6a6474");
+                }
+                if (posts.size() >= 2 && rows.size() >= 2) {
+                    int pa = lf ? x1 - 15 : x0 + 2, y0 = rows.get(0) - 6, y1 = rows.get(Math.min(rows.size() - 1, 1)) + 1;
+                    for (int k = 0; k <= 12; k++) {
+                        int yy = y1 - (int) Math.round(k * (y1 - y0) / 12.0);
+                        B.put(pa + k, yy, "#8f7a5e"); B.put(pa + k, yy + 1, "#5c4a38");
+                    }
+                    B.put(pa + 1, y1, "#d8d8e0"); B.put(pa + 11, y0 + 1, "#d8d8e0");
+                }
+                if (!rows.isEmpty()) { // one board has dropped at one end
+                    int by = rows.get(rows.size() / 2), sa = x0 + 3 + (int) (Clusters.H2(sdd, yb) % Math.max(1, x1 - x0 - 16)), ln = Math.min(11, x1 - 2 - sa);
+                    for (int k = 0; k < ln; k++) {
+                        if (posts.contains(sa + k) || posts.contains(sa + k - 1)) break;
+                        B.put(sa + k, by, back); B.put(sa + k, by + 1, back);
+                        int dy = k * (2 + st) / 8;
+                        B.put(sa + k, by + dy, board); B.put(sa + k, by + dy + 1, boardD);
+                    }
+                }
+                if (st >= 1) { // the rail has split, a post has snapped
+                    int gx = x0 + 6 + (int) (Clusters.H2(sdd + 3, yt) % Math.max(1, x1 - x0 - 14)), gw = st >= 2 ? 7 : 3;
+                    for (int k = 0; k < gw; k++) { B.put(gx + k, yt, k == 0 || k == gw - 1 ? top2 : back); B.put(gx + k, yt + 1, back); B.put(gx + k, yt + 2, back); }
+                    B.put(gx - 1, yt - 1, top0); B.put(gx + gw, yt - 1, top1);
+                    int pp = posts.get(posts.size() - 1), my = (yt + yb) / 2;
+                    for (int y = yt + 3; y < my; y++) { B.put(pp, y, back); B.put(pp + 1, y, post); B.put(pp + 2, y, postD); }
+                    B.put(pp, my, "#0e0808"); B.put(pp + 1, my, "#0e0808");
+                }
+                if (st >= 2) { // a whole bay has caved in: boards hang down in a V
+                    int bx = x0 + 3 + (int) (Clusters.H2(sdd + 9, yb) % Math.max(1, x1 - x0 - 18));
+                    for (int k = 0; k < 12 && bx + k < x1 - 2; k++) {
+                        int dy = 6 - Math.abs(k - 6);
+                        for (int by : rows) if (by + dy + 1 < yb - 1) { B.put(bx + k, by, back); B.put(bx + k, by + 1, back); B.put(bx + k, by + dy, board); B.put(bx + k, by + dy + 1, boardD); }
+                    }
+                }
+            } else { // overstuffed: piles of books on top, as long as there are books left to pile up
+                int ns = st >= 3 ? 0 : Math.max(1, wide - st);
+                for (int i = 0; i < ns; i++) {
+                    int px = x0 + 2 + (int) (Clusters.H2(i * 17 + sdd, yt + 99) % Math.max(1, x1 - x0 - 9)), nb = 1 + (int) (Clusters.H2(i, sdd + 7) % 3) - (st > 0 && i % 2 == 0 ? 1 : 0);
+                    for (int k = 0; k < nb; k++) {
+                        String col = BOOK[(int) (Clusters.H2(i * 5 + k, sdd) % BOOK.length)];
+                        int w = 5 + (int) (Clusters.H2(k, i + sdd) % 3), ox = (int) (Clusters.H2(k * 3, i) % 2), yy = yt - 1 - k * 2;
+                        for (int q = 0; q < w; q++) { B.put(px + ox + q, yy - 1, q == w - 1 ? "#e8dcc0" : col); B.put(px + ox + q, yy, q == w - 1 ? "#c8bca0" : Clusters.mixHex(col, "#000000", .35)); }
+                    }
+                    if (nb > 0 && i % 3 == 1) { int yy = yt - 1 - nb * 2; B.put(px + 2, yy, "#b060f0"); B.put(px + 3, yy, "#7a3ab0"); B.put(px + 2, yy - 1, "#e0a0ff"); B.put(px + 3, yy - 1, "#b060f0"); B.put(px + 2, yy - 2, "#a8a0a0"); }
+                }
             }
-            int nf = 1 + ri(R, 3);
-            for (int i = 0; i < nf; i++) {
-                int fx = x0 + 3 + ri(R, x1 - x0 - 8), fy = yb + 2 + ri(R, 3);
-                String col = BOOK[ri(R, BOOK.length)];
-                if (R.n() < .35) {
-                    for (int k = 0; k < 5; k++) { B.put(fx + k, fy, "#e8dcc0"); B.put(fx + k, fy + 1, k == 2 ? "#8a7a60" : "#d8ccb0"); }
-                    B.put(fx - 1, fy + 1, col); B.put(fx + 5, fy + 1, col);
-                } else {
-                    for (int k = 0; k < 5; k++) { B.put(fx + k, fy, col); B.put(fx + k, fy + 1, Clusters.mixHex(col, "#000000", .35)); }
-                    B.put(fx + 4, fy, "#e8dcc0");
-                }
-            }
+            int nf = kind == 0 ? ri(R, 2) : kind == 1 ? 1 + ri(R, 2) + st * 2 : 2 + ri(R, 3) + st;
+            for (int i = 0; i < nf; i++) late.add(new int[]{x0 + 3 + (int) (Clusters.H2(i * 13 + sdd, yb + 1) % Math.max(1, x1 - x0 - 8)), yb + 2 + (int) (Clusters.H2(i, yb + sdd) % 3)});
         }
+        Clusters.R R2 = Clusters.mkRng(c.seed + 77);
+        for (int[] f : late) floorBook(B, R2, f[0], f[1]);
         Clusters.silOutline(B, Clusters.U("#08040a"));
-        c.anim = new java.awt.image.BufferedImage[8];
-        for (int f = 0; f < 8; f++) {
-            int[] b = new int[B.w * B.h];
-            Clusters.Put p = (x, y, col) -> { int X = (int) Math.round(x) + CM, Y = (int) Math.round(y) + CM; if (X >= 0 && Y >= 0 && X < B.w && Y < B.h) b[Y * B.w + X] = Clusters.U(col); };
-            for (double[] q : pots) {
-                Clusters.R Rr = Clusters.mkRng(c.seed + f * 7L);
-                for (int i = 0; i < 3; i++) {
-                    double bx = q[0] + ((Rr.n() * 2 - 1) * (q[2] - 3));
-                    int ph = (f + i * 3) % 8;
-                    if (ph < 4) { p.p(bx, q[1] - ph * .4, "#e0a0ff"); if (ph > 1) { p.p(bx - 1, q[1] - ph * .4, "#c070f0"); p.p(bx + 1, q[1] - ph * .4, "#c070f0"); } }
-                    else if (ph == 4) { p.p(bx - 1, q[1] - 2, "#f0d0ff"); p.p(bx + 1, q[1] - 2, "#f0d0ff"); }
+        if (!magic.isEmpty()) { // the spell books among them twinkle and glow
+            for (double[] m : magic) c.glows.add(new double[]{c.x0 * 32 + m[0] * 2, c.y0 * 32 + m[1] * 2});
+            c.anim = new java.awt.image.BufferedImage[8];
+            c.animRate = 7;
+            for (int f = 0; f < 8; f++) {
+                int[] b = new int[B.w * B.h];
+                Clusters.Put p = (x, y, col) -> { int X = (int) Math.round(x) + CM, Y = (int) Math.round(y) + CM; if (X >= 0 && Y >= 0 && X < B.w && Y < B.h) b[Y * B.w + X] = Clusters.U(col); };
+                int mi = 0;
+                for (double[] m : magic) {
+                    int ph = (f + mi * 3) % 8;
+                    mi++;
+                    if (ph == 0 || ph == 1) { p.p(m[0] - 1, m[1] - 1 - ph, "#ffffff"); }
+                    if (ph == 1) { p.p(m[0] - 2, m[1] - 2, "#e0b0ff"); p.p(m[0], m[1] - 2, "#e0b0ff"); p.p(m[0] - 1, m[1] - 3, "#e0b0ff"); p.p(m[0] - 1, m[1] - 1, "#e0b0ff"); }
+                    if (ph >= 3 && ph <= 6) p.p(m[0] + 1 + (ph % 2), m[1] - 3 - (ph - 3) * 2, ph < 5 ? "#f0d0ff" : "#b070e0");
                 }
-                for (int i = 0; i < 4; i++) {
-                    double u = ((f / 8.0) + i / 4.0) % 1, vx = q[0] + Math.sin(u * 6 + i * 2) * 3 + (i - 1.5) * 3, vy = q[1] - 2 - u * 16;
-                    if (u < .85) p.p(vx, vy, u < .4 ? "#c890f0" : "#8a60b0");
+                c.anim[f] = B.image(b);
+            }
+        }
+        c.cv = B.image();
+    }
+
+    /** what a broken shelf leaves on the floor: the snapped frame, planks, heaps of books and a few loose pages (flat, walked over) */
+    private static void shelfWreck(Clusters C, Clusters.Cl c) {
+        Clusters.Buf B = C.new Buf(c);
+        Clusters.R R = Clusters.mkRng(c.seed + 5);
+        String[] WD = {"#746250", "#5e4c3a", "#8f7a5e", "#4a3a2c"};
+        for (int[] bd : shelfBands(C, c, B.tw, B.th)) {
+            int x0 = bd[2] * 16, x1 = (bd[3] + 1) * 16 - 1, y0 = bd[0] * 16, yb = (bd[1] + 1) * 16 - 1, area = (x1 - x0 + 1) * (yb - y0 + 1);
+            for (int y = y0 - 1; y <= yb + 1; y++) for (int x = x0 - 1; x <= x1 + 1; x++) { // dust and splinters ground into the floor
+                long h = Clusters.H2(x * 3 + (int) (c.seed % 53), y * 7);
+                if (h % 5 == 0) B.set(x, y, h % 15 == 0 ? 0x66746250 : 0x55100a0c);
+            }
+            for (int x = x0 + 1; x < x1; x++) { // what is left of the base board
+                if (Clusters.H2(x / 6 + (int) (c.seed % 97), yb) % 3 == 0) continue;
+                B.put(x, yb - 2, "#33281c"); B.put(x, yb - 1, "#201810");
+            }
+            for (int px : new int[]{x0, x1 - 1}) { // two snapped posts
+                int h = 3 + ri(R, 4);
+                for (int k = 0; k < h; k++) { B.put(px, yb - 2 - k, "#5e4c3a"); B.put(px + 1, yb - 2 - k, "#32271c"); }
+                B.put(px + ri(R, 2), yb - 2 - h, "#a89070");
+            }
+            for (int i = 0; i < Math.max(2, area / 110); i++) { // planks
+                int len = 8 + ri(R, 8), px = x0 + 1 + ri(R, Math.max(1, x1 - x0 - len)), py = y0 + 3 + ri(R, Math.max(1, yb - y0 - 9)), o = ri(R, 3);
+                String col = WD[ri(R, WD.length)], dk = Clusters.mixHex(col, "#000000", .4);
+                for (int k = 0; k < len; k++) {
+                    int xx = px + k, yy = py + (o == 0 ? 0 : o == 1 ? k / 3 : -k / 3);
+                    B.put(xx, yy, k == 0 || k == len - 1 ? "#a89070" : col); B.put(xx, yy + 1, dk);
                 }
             }
-            c.anim[f] = B.image(b);
+            for (int i = 0; i < Math.max(3, area / 64); i++) { // books, shut and open
+                int px = x0 + 1 + ri(R, Math.max(1, x1 - x0 - 7)), py = y0 + 1 + ri(R, Math.max(1, yb - y0 - 6));
+                String col = BOOK[ri(R, BOOK.length)];
+                if (R.n() < .3) {
+                    for (int k = 0; k < 7; k++) { B.put(px + k, py, k == 3 ? "#8a7a60" : "#f0e6cc"); B.put(px + k, py + 1, k == 3 ? "#8a7a60" : "#d8ccb0"); B.put(px + k, py + 2, col); }
+                } else {
+                    boolean up = R.n() < .4;
+                    int w = up ? 3 : 6, h = up ? 5 : 3;
+                    for (int k = 0; k < w; k++) for (int q = 0; q < h; q++) B.put(px + k, py + q, q == h - 1 ? Clusters.mixHex(col, "#000000", .35) : k == 0 ? Clusters.mixHex(col, "#ffffff", .18) : col);
+                    for (int q = 0; q < (up ? h : 1); q++) B.put(px + w - 1, py + q + (up ? 0 : 1), "#e8dcc0");
+                }
+            }
+            for (int i = 0; i < Math.max(2, area / 120); i++) { // a few loose pages
+                int px = x0 + 1 + ri(R, Math.max(1, x1 - x0 - 3)), py = y0 + 1 + ri(R, Math.max(1, yb - y0 - 2));
+                B.put(px, py, "#efe4c8"); B.put(px + 1, py, "#d8ccb0"); B.put(px, py + 1, "#d8ccb0"); B.put(px + 1, py + 1, "#efe4c8");
+            }
         }
+        Clusters.silOutline(B, 0xcc0a0608);
         c.cv = B.image();
     }
     // ---- L2 / L3 rubble: piles of rounded stones of every size (L2 mossy with roots, L3 reef with corals)
@@ -644,6 +778,135 @@ final class ClusterArt {
             int x = ri(R, B.W), y = ri(R, B.H);
             if (B.F(x, y) && B.get(x, y) == mid) B.set(x, y, Clusters.U(R.n() < .5 ? "#4e8232" : "#6aa23e"));
         }
+    }
+
+    // ---- L2 stone piles: broken wall blocks, pale grey-green, stacked straight on the floor (nothing dark under them)
+    private static final String[][] PILE = {
+            {"#141e18", "#384c40", "#506858", "#6c8572", "#8ba58e", "#b0c6ae"},
+            {"#141c14", "#3c4c38", "#566a4e", "#738a68", "#93aa86", "#b6caa6"},
+            {"#131c1a", "#384c46", "#506860", "#6b867a", "#8aa596", "#b0c8b8"}};
+
+    /** one block: a four-cornered top face and the front face under it. q = {x0,y0, x1,y1, x2,y2, x3,y3} going round */
+    private static boolean inQuad(double[] q, double x, double y) {
+        boolean pos = false, neg = false;
+        for (int i = 0; i < 4; i++) {
+            double ax = q[i * 2], ay = q[i * 2 + 1], bx = q[(i * 2 + 2) % 8], by = q[(i * 2 + 3) % 8];
+            double cr = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+            if (cr > 0) pos = true; else if (cr < 0) neg = true;
+        }
+        return !(pos && neg);
+    }
+
+    private static void block(Clusters.Buf B, Clusters.R R, double cx, double cy, double w, double h, int d, double rot, String[] P, int moss) {
+        double[] q = new double[8];
+        double[][] cs = {{-w / 2, -h / 2}, {w / 2, -h / 2}, {w / 2, h / 2}, {-w / 2, h / 2}};
+        double ca = Math.cos(rot), sa = Math.sin(rot);
+        for (int i = 0; i < 4; i++) {
+            double x = cs[i][0] + (R.n() - .5) * 1.6, y = cs[i][1] + (R.n() - .5) * 1.2;
+            q[i * 2] = cx + x * ca - y * sa;
+            q[i * 2 + 1] = cy + x * sa + y * ca;
+        }
+        int x0 = (int) Math.floor(cx - w / 2 - 3), x1 = (int) Math.ceil(cx + w / 2 + 3), y0 = (int) Math.floor(cy - h / 2 - 3), y1 = (int) Math.ceil(cy + h / 2 + 3 + d);
+        int W = x1 - x0 + 1, H = y1 - y0 + 1;
+        byte[] m = new byte[W * H]; // 1 top face, 2 front face
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+            if (inQuad(q, x + .5, y + .5)) { m[(y - y0) * W + x - x0] = 1; continue; }
+            for (int k = 1; k <= d; k++) if (inQuad(q, x + .5, y + .5 - k)) { m[(y - y0) * W + x - x0] = 2; break; }
+        }
+        int mo = (int) (R.n() * 97);
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+            int i = (y - y0) * W + x - x0, v = m[i];
+            if (v == 0) {
+                // the block's shadow falls on whatever is just below it and to its right
+                boolean under = (y > y0 && m[i - W] != 0) || (x > x0 && m[i - 1] != 0);
+                if (under) {
+                    int old = B.get(x, y);
+                    if (old == 0) B.set(x, y, 0x50000000);
+                    else if ((old >>> 24) == 0xff) B.set(x, y, Clusters.U(Clusters.sh(String.format("#%06x", old & 0xffffff), -.28)));
+                }
+                continue;
+            }
+            boolean edge = x == x0 || x == x1 || y == y0 || y == y1 || m[i - 1] == 0 || m[i + 1] == 0 || m[i - W] == 0 || m[i + W] == 0;
+            String col;
+            if (edge) col = P[0];
+            else if (v == 1) {
+                boolean lit = m[i - W] != 1 || m[i - 1] != 1 || (y - 1 > y0 && x - 1 > x0 && (m[i - W - 1] == 0));
+                long n = Clusters.H2(x * 5 + mo, y * 11 + mo) % 100;
+                col = (y - 2 >= y0 && m[i - 2 * W] == 0) || (x - 2 >= x0 && m[i - 2] == 0 && n < 60) ? P[5] : n < 6 ? P[3] : P[4];
+                if (moss > 0) { // moss creeping in from one corner of the top face
+                    double dm = Math.hypot(x - (moss == 1 ? q[0] : q[2]), y - (moss == 1 ? q[1] : q[3]));
+                    if (dm < 2.2 + (Clusters.H2(x + mo, y) % 2)) col = RUB_MOSS[1][1 + (int) (Clusters.H2(x * 3 + mo, y * 7) % 3)];
+                }
+            } else {
+                col = m[i + W] == 0 || (y + 2 <= y1 && m[i + 2 * W] == 0) ? P[1] : (x + y) % 5 == 0 ? P[1] : P[2];
+            }
+            B.set(x, y, Clusters.U(col));
+        }
+    }
+
+    static void stonePile(Clusters C, Clusters.Cl c) {
+        Clusters.Buf B = C.new Buf(c);
+        Clusters.R R = Clusters.mkRng(c.seed);
+        List<double[]> bl = new ArrayList<>(); // {layer, cx, cy, w, h, d, rot, pal, moss}
+        double gx = 12.5, gy = 8.5;
+        for (int layer = 0; layer < 3; layer++) {
+            int in = layer * 6; // how far inside the footprint this layer keeps (the pile is highest in the middle)
+            for (int row = 0; row * gy < B.H + 6; row++) {
+                for (double x = ((row + layer) % 2) * gx * .5 - 1; x < B.W + 4; x += gx) {
+                    double cx = x + (R.n() - .5) * 5, cy = row * gy + 4 + (R.n() - .5) * 3;
+                    double w = 11 + R.n() * 5 - layer * 1.5, h = 6 + R.n() * 3, rot = R.n() < .3 ? (R.n() - .5) * .8 : (R.n() - .5) * .16;
+                    int d = 4 + (int) (R.n() * 2.5);
+                    if (layer > 0 && R.n() < (layer == 1 ? .3 : .55)) continue;
+                    boolean ok = true;
+                    for (int[] o : new int[][]{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}) {
+                        int px = (int) Math.round(cx + o[0] * (w / 2 - 2 + in)), py = (int) Math.round(cy + o[1] * (h / 2 - 1 + in * .6) + (o[1] > 0 ? d - 1 : 0));
+                        if (!B.F(px, py)) ok = false;
+                    }
+                    if (!ok) continue;
+                    bl.add(new double[]{layer, cx, cy - layer * 5.5, w, h, d, rot, (int) (R.n() * PILE.length), R.n() < .3 ? 1 + (int) (R.n() * 2) : 0});
+                }
+            }
+        }
+        if (bl.isEmpty()) { // a footprint too small for the grid: one block per tile
+            for (int k : c.tiles) {
+                int tx = k % C.L.W - c.x0, ty = k / C.L.W - c.y0;
+                bl.add(new double[]{0, tx * 16 + 8, ty * 16 + 7, 12, 7, 4, (R.n() - .5) * .3, (int) (R.n() * PILE.length), 1});
+            }
+        }
+        // fill what the grid left open along the rim with smaller blocks, so the whole footprint reads as stone
+        byte[] cov = new byte[B.W * B.H];
+        for (double[] b : bl) for (int y = (int) (b[2] - b[4] / 2); y <= b[2] + b[4] / 2 + b[5]; y++) for (int x = (int) (b[1] - b[3] / 2); x <= b[1] + b[3] / 2; x++)
+            if (x >= 0 && y >= 0 && x < B.W && y < B.H) cov[y * B.W + x] = 1;
+        for (int t = 0; t < c.tiles.size() * 40; t++) {
+            int px = ri(R, B.W), py = ri(R, B.H);
+            if (!B.F(px, py) || cov[py * B.W + px] != 0) continue;
+            double w = 7 + R.n() * 3, h = 4.5 + R.n() * 2;
+            bl.add(new double[]{0, px + .5, py + .5, w, h, 3 + ri(R, 2), (R.n() - .5) * .7, ri(R, PILE.length), R.n() < .25 ? 1 : 0});
+            for (int y = (int) (py - h / 2 - 2); y <= py + h / 2 + 5; y++) for (int x = (int) (px - w / 2 - 2); x <= px + w / 2 + 2; x++)
+                if (x >= 0 && y >= 0 && x < B.W && y < B.H) cov[y * B.W + x] = 1;
+        }
+        bl.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(a[2] + a[4] / 2, b[2] + b[4] / 2));
+        for (double[] b : bl) block(B, R, b[1], b[2], b[3], b[4], (int) b[5], b[6], PILE[(int) b[7]], (int) b[8]);
+        // loose chips around the foot of the pile
+        for (int i = 0; i < 3 + c.tiles.size(); i++) {
+            int x = ri(R, B.W + 6) - 3, y = ri(R, B.H + 6) - 1;
+            if (B.get(x, y) != 0 || B.get(x + 1, y) != 0 || !B.near(x, y, 3)) continue;
+            String[] P = PILE[ri(R, PILE.length)];
+            B.set(x, y, Clusters.U(P[4])); B.set(x + 1, y, Clusters.U(P[3])); B.set(x, y + 1, Clusters.U(P[1])); B.set(x + 1, y + 1, Clusters.U(P[0]));
+        }
+        // grass coming up between the stones
+        for (int i = 0; i < 1 + c.tiles.size() / 2; i++) {
+            int x = ri(R, B.W), y = ri(R, B.H);
+            if (!B.near(x, y, 1)) continue;
+            int nb = 2 + ri(R, 3);
+            for (int j = 0; j < nb; j++) {
+                int hh = 2 + ri(R, 3);
+                double lean = (R.n() - .5) * 1.2;
+                int bx = x + j - nb / 2;
+                for (int k = 0; k < hh; k++) B.set((int) Math.round(bx + lean * k / hh * 2), y - k, Clusters.U(RUB_GRASS[k == hh - 1 ? 3 : Math.min(2, k * 3 / hh)]));
+            }
+        }
+        c.cv = B.image();
     }
 
     static void rubble(Clusters C, Clusters.Cl c) {
@@ -1055,7 +1318,10 @@ final class ClusterArt {
             }
         }
         st.sort((a, b) -> a.y - b.y);
+        List<Sway.Plant> live = new ArrayList<>();
         for (S s : st) {
+            Sway.Plant pl = new Sway.Plant();
+            B.cap = pl;
             boolean back = s.y < B.H * .4;
             String[] P = s.P;
             if (back) { P = new String[6]; for (int i = 0; i < 6; i++) P[i] = Clusters.mixHex(s.P[i], "#0a1606", .28); }
@@ -1086,6 +1352,16 @@ final class ClusterArt {
                 leaf.at(tx, ty + 1, a, 4 + ri(R, 4), back ? 0 : ri(R, 3));
             }
             B.put(tx, ty - 1, LF[3]);
+            B.cap = null;
+            long hh = Clusters.H2(s.x * 7 + 3, s.y * 13 + 5);
+            pl.foot = s.y + CM;
+            pl.x = s.x + CM;
+            pl.ph = (hh % 628) / 100.0;
+            pl.amp = 1.1 + Math.min(1.6, s.h / 34.0) + (hh >>> 10) % 5 * .08;
+            pl.freq = 1.75 + ((hh >>> 4) % 60) / 100.0;
+            pl.curve = 1.7;
+            pl.outline(Clusters.U("#0a1606"));
+            live.add(pl);
         }
         for (int x = 1; x < B.W - 1; x += 3 + ri(R, 3)) {
             int y = B.H - 1;
@@ -1093,6 +1369,8 @@ final class ClusterArt {
             if (!B.F(x, y)) continue;
             y = y + 1 + ri(R, 2);
             double r = R.n();
+            Sway.Plant tuft = new Sway.Plant();
+            B.cap = tuft;
             if (r < .22) {
                 int sh = 4 + ri(R, 3);
                 for (int t = 0; t < sh; t++) {
@@ -1103,10 +1381,23 @@ final class ClusterArt {
             } else if (r < .7) {
                 for (int k = -1; k <= 1; k++) { int l = 2 + ri(R, 3); for (int s2 = 0; s2 < l; s2++) B.put(x + k + Math.round(k * s2 * .4), y - s2, s2 == l - 1 ? "#a8d860" : "#4e8a2a"); }
             }
+            B.cap = null;
+            if (tuft.n > 0) {
+                tuft.foot = y + CM;
+                tuft.x = x + CM;
+                tuft.ph = x * .7;
+                tuft.amp = .9;
+                tuft.freq = 2.6;
+                tuft.curve = 1.1;
+                tuft.outline(Clusters.U("#0a1606"));
+                live.add(tuft);
+            }
         }
         Clusters.silOutline(B, Clusters.U("#0a1606"));
         c.bam = true;
         c.cv = B.image();
+        c.sw = new Sway(B.w, B.h, B.b);
+        c.sw.plants.addAll(live);
     }
     // ---- L2: huge fallen ancient logs (hollow or broken ends, thick bark, moss, mushrooms)
     static void logs(Clusters C, Clusters.Cl c) {
@@ -1236,15 +1527,15 @@ final class ClusterArt {
             if (R.n() < .5) B.set(x + 1, y, Clusters.U(col));
         }
         int mx = C.centre(c)[0];
-        String[][] GK = {{"#14402a", "#2a6a3a", "#3e8a48", "#68b060"}, {"#103a4a", "#1e5a6a", "#2e7a8a", "#58a8b0"}};
+        String[][] GK = {{"#103a26", "#1e6a40", "#2e9a58", "#74d890"}, {"#0c3440", "#1a6470", "#2a9494", "#6ad8d0"}, {"#0c2452", "#1a448c", "#2c68bc", "#74b0f4"}};
         class Fr { int x, y, h, w, blade; String[] P; double ph, amp; }
         List<Fr> fr = new ArrayList<>();
-        for (int by = 2; by < B.H + 1; by += 5) for (int x = 1 + ((by / 5) % 2) * 2; x < B.W; x += 4) {
+        for (int by = 2; by < B.H + 1; by += 5) for (int x = 1 + ((by / 5) % 2) * 3; x < B.W; x += 6) {
             int X = x + ri(R, 2), Y = Math.min(B.H - 1, by + ri(R, 3));
             if (!B.F(X, Y)) continue;
             Fr o = new Fr(); o.x = X; o.y = Y;
             o.h = (int) Math.max(10, Math.round(Y + CM - 2 - R.n() * 14 - Math.abs(X - mx) / Math.max(16, B.W * .5) * 12));
-            o.P = GK[R.n() < .45 ? 1 : 0]; o.w = R.n() < .4 ? 3 : 2; o.ph = R.n() * 6.28; o.amp = 2 + R.n() * 2.5; o.blade = ri(R, 4);
+            o.P = GK[ri(R, 3)]; o.w = R.n() < .5 ? 4 : 3; o.ph = R.n() * 6.28; o.amp = 2 + R.n() * 2.5; o.blade = ri(R, 4);
             fr.add(o);
         }
         fr.sort((a, b) -> a.y - b.y);
@@ -1255,46 +1546,50 @@ final class ClusterArt {
         }
         List<Object[]> fish = new ArrayList<>();
         for (int i = 0; i < Math.max(1, c.tiles.size() / 6); i++) fish.add(new Object[]{B.H - 4 - ri(R, (int) (B.H * .6)), R.n(), new String[]{"#f0c040", "#7fd0ff", "#ff9a5a"}[ri(R, 3)], R.n() < .5 ? 1 : -1});
-        c.anim = new java.awt.image.BufferedImage[NF];
-        for (int f = 0; f < NF; f++) {
-            int[] b = new int[B.w * B.h];
-            Clusters.Put put = (x, y, col) -> { int X = (int) Math.round(x) + CM, Y = (int) Math.round(y) + CM; if (X >= 0 && Y >= 0 && X < B.w && Y < B.h) b[Y * B.w + X] = Clusters.U(col); };
-            double ph = f / (double) NF * 6.283;
-            for (Fr o : fr) {
-                for (int t = 0; t <= o.h; t++) {
-                    double k = t / (double) o.h, sx = o.x + Math.sin(ph + o.ph + t * .13) * o.amp * Math.pow(k, 1.3);
-                    int y = o.y - t;
-                    for (int i = 0; i < o.w; i++) put.p(sx + i, y, i == 0 ? o.P[3] : i == o.w - 1 ? o.P[1] : o.P[2]);
-                    put.p(sx - 1, y, o.P[0]); put.p(sx + o.w, y, o.P[0]);
-                    if ((t + o.blade) % 5 == 0 && t > 3) {
-                        int s = ((t + o.blade) / 5) % 2 == 1 ? 1 : -1;
-                        double bx = s > 0 ? sx + o.w : sx - 1;
-                        put.p(bx, y, o.P[2]); put.p(bx + s, y - 1, o.P[2]); put.p(bx + s * 2, y - 2, o.P[3]); put.p(bx + s, y, o.P[0]);
-                        if ((t / 5) % 3 == 0) put.p(bx, y + 1, "#8ac060");
-                    }
+        c.sw = new Sway(B.w, B.h, B.b);
+        for (Fr o : fr) { // each frond is painted straight once; it ripples live (a wave runs up it)
+            Sway.Plant pl = new Sway.Plant();
+            Clusters.Put put = (x, y, col) -> { int X = (int) Math.round(x) + CM, Y = (int) Math.round(y) + CM; if (X >= 0 && Y >= 0 && X < B.w && Y < B.h) pl.add(X, Y, Clusters.U(col)); };
+            for (int t = 0; t <= o.h; t++) {
+                // a broad ribbon that bends left and right as it rises and narrows to a point, a pale rib down its middle
+                double sx = Math.round(o.x + Math.sin(t * .3 + o.ph) * 1.8);
+                int y = o.y - t, wd = t > o.h - 3 ? Math.max(1, o.w - 2) : t > o.h - 7 ? o.w - 1 : o.w;
+                for (int i = 0; i < wd; i++) put.p(sx + i, y, i == 0 ? o.P[3] : i == wd - 1 ? o.P[1] : (t % 6 == 2 && i == 1 ? o.P[3] : o.P[2]));
+                put.p(sx - 1, y, o.P[0]); put.p(sx + wd, y, o.P[0]);
+                if ((t + o.blade) % 5 == 0 && t > 3 && t < o.h - 3) { // pointed leaflets, left and right in turn
+                    int s = ((t + o.blade) / 5) % 2 == 1 ? 1 : -1;
+                    double bx = s > 0 ? sx + wd : sx - 1;
+                    put.p(bx, y, o.P[2]); put.p(bx + s, y - 1, o.P[2]); put.p(bx + s * 2, y - 2, o.P[3]); put.p(bx + s * 3, y - 3, o.P[3]);
+                    put.p(bx + s, y, o.P[0]); put.p(bx + s * 2, y - 1, o.P[0]);
                 }
-                put.p(o.x, o.y - o.h - 1, o.P[3]);
             }
-            for (Object[] fs : fish) {
-                int fy = (int) fs[0], sp = (int) fs[3];
-                double u = (((double) fs[1]) + f / (double) NF) % 1, x = sp > 0 ? -3 + u * (B.W + 6) : B.W + 3 - u * (B.W + 6);
-                long y = fy + Math.round(Math.sin(u * 12));
-                String col = (String) fs[2];
-                put.p(x, y, col); put.p(x - sp, y, col); put.p(x - sp * 2, y - 1, col); put.p(x - sp * 2, y + 1, col); put.p(x + sp, y, "#101010");
-            }
-            for (Object[] cb : crabs) {
-                long st = Math.round(Math.sin(ph + (double) cb[2]) * 1.5);
-                double x = (int) cb[0] + st;
-                int y = (int) cb[1], lg = f % 2;
-                String col = (String) cb[3];
-                for (int i = -2; i <= 2; i++) put.p(x + i, y, col);
-                for (int i = -1; i <= 1; i++) put.p(x + i, y - 1, col);
-                put.p(x - 1, y - 2, "#101010"); put.p(x + 1, y - 2, "#101010"); put.p(x - 3, y - 1 - lg, col); put.p(x + 3, y - 1 - (1 - lg), col);
-                put.p(x - 3, y + 1, "#8a2a18"); put.p(x + 3, y + 1, "#8a2a18"); put.p(x - 2, y + 1, "#8a2a18"); put.p(x + 2, y + 1, "#8a2a18");
-            }
-            c.anim[f] = B.image(b);
+            put.p(o.x, o.y - o.h - 1, o.P[3]);
+            pl.foot = o.y + CM;
+            pl.x = o.x + CM;
+            pl.ph = o.ph;
+            pl.amp = o.amp * 1.15;
+            pl.freq = 2.1;
+            pl.wave = .13;
+            pl.curve = 1.3;
+            c.sw.plants.add(pl);
         }
-        c.animRate = 4;
+        for (Object[] fs : fish) {
+            Sway.Critter q = new Sway.Critter();
+            q.fish = true;
+            q.y = (int) fs[0];
+            q.u = (double) fs[1];
+            q.col = Clusters.U((String) fs[2]);
+            q.sp = (int) fs[3];
+            c.sw.critters.add(q);
+        }
+        for (Object[] cb : crabs) {
+            Sway.Critter q = new Sway.Critter();
+            q.x = (int) cb[0];
+            q.y = (int) cb[1];
+            q.ph = (double) cb[2];
+            q.col = Clusters.U((String) cb[3]);
+            c.sw.critters.add(q);
+        }
         c.cv = B.image();
     }
 }
