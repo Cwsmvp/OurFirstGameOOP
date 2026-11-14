@@ -36,9 +36,16 @@ Configured slots currently contain Bow, Dagger, Sword, Ruyi Staff, Guan Dao, Cal
 - WASD or arrow keys: move
 - Hold left mouse button: repeat the current weapon's basic attack at its own cooldown
 - Q: weapon skill; R: ultimate
+- E: tương tác với môi trường (mở Bảo Rương khi dọn phòng, uống Nước Suối Thần, cầu nguyện Đài Chiến Thần)
 - 1–7: select weapon
-- F3: show hitbox/aim debug; F4: fill ultimate energy
+- F3: show hitbox/aim debug
+- F4: hồi đầy năng lượng chiêu cuối (Ulti), kỹ năng, máu và giáp
+- F5: tiêu diệt toàn bộ quái vật trong phòng hiện tại
+- Ctrl + Shift + 1/2/3/4/5: chuyển nhanh sang Màn 1, 2, 3, 4, 5 tương ứng
+- M: bật / tắt xem bản đồ toàn cảnh lớn (hiển thị cả vị trí Rương báu và Suối/Đài tế)
 - Esc: pause
+
+Monsters in normal rooms feature Danmaku/Bullet-Hell attacks (Soul Knight & Touhou style) scaled across 5 levels (from single aimed orbs to full 360-degree rings, spirals, bouncing ice shards, and chaotic firestorms). Monsters display a charging telegraph ring 0.45s before firing. Melee weapon swings (Sword, Katana, Guan Dao, Ruyi Staff, Brush) slice and destroy enemy bullets on contact.
 
 Monsters in the play state are targetable by weapon attacks, selected by proximity to the cursor. Brush Q fully blocks incoming damage while active, and its ultimate roots the captured target for the cage duration. Player health and shield are shown at the upper left, with ultimate energy directly below.
 

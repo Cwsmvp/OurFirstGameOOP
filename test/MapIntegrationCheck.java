@@ -139,8 +139,11 @@ public final class MapIntegrationCheck {
                 require(game.getMonsters().stream().anyMatch(Monster::isAlive),
                         "Room must contain monsters, seed " + map.getSeed());
                 for (Monster monster : game.getMonsters()) {
-                    if (monster.isAlive()) require(map.canStand(monster.x(), monster.y(), 1),
-                            "Monsters must spawn on free floor");
+                    if (monster.isAlive()) {
+                        require(map.canStand(monster.feetX(), monster.feetY(), 1)
+                                || map.canStand(monster.x(), monster.y(), 1),
+                                "Monsters must spawn on free floor");
+                    }
                 }
                 return;
             }

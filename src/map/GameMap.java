@@ -113,6 +113,14 @@ public final class GameMap {
         loadLevel(level, rnd.nextLong());
     }
 
+    /** Chuyển nhanh đến một màn chơi (0..4) và kích hoạt hook đổi màn. */
+    public void jumpToLevel(int level) {
+        if (level < 0 || level >= LEVELS) return;
+        loadLevel(level);
+        msg("Chuyển nhanh đến Màn " + (level + 1) + ": " + getLevelName());
+        hooks.onLevelChange(level);
+    }
+
     /** Load level 0..4 with a given seed. The player should then be moved to {@link #getSpawnX()}, {@link #getSpawnY()}. */
     public void loadLevel(int level, long seed) {
         if (level < 0 || level >= LEVELS) {
@@ -1753,7 +1761,33 @@ public final class GameMap {
 
     /** A small map of the rooms found so far, drawn in the rectangle (x, y, w, h) of the screen. */
     public void drawMinimap(Graphics2D g, int x, int y, int w, int h) {
-        R.minimap(g, x, y, w, h, px, py);
+        R.minimap(g, x, y, w, h, px, py, null);
+    }
+
+    /**
+     * Same as {@link #drawMinimap(Graphics2D, int, int, int, int)} but also draws monster dots.
+     * @param monsterPositions list of {worldX, worldY} arrays (game-pixel coords, same as player pos)
+     */
+    public void drawMinimap(Graphics2D g, int x, int y, int w, int h,
+                            java.util.List<double[]> monsterPositions) {
+        R.minimap(g, x, y, w, h, px, py, monsterPositions);
+    }
+
+    /**
+     * Draw minimap with a specific zoom level.
+     * @param zoom 1.0 = whole map overview, >1.0 = zoomed radar centered on player
+     */
+    public void drawMinimap(Graphics2D g, int x, int y, int w, int h,
+                            java.util.List<double[]> monsterPositions, double zoom) {
+        R.minimap(g, x, y, w, h, px, py, monsterPositions, zoom);
+    }
+
+    /**
+     * Draw minimap with POI markers (chests, shrines) and specific zoom level.
+     */
+    public void drawMinimap(Graphics2D g, int x, int y, int w, int h,
+                            java.util.List<double[]> monsterPositions, java.util.List<double[]> poiPositions, double zoom) {
+        R.minimap(g, x, y, w, h, px, py, monsterPositions, poiPositions, zoom);
     }
 
     /** the map's signs over the player: drawn after the player, before the darkness */

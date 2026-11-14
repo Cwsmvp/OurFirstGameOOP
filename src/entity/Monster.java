@@ -3,10 +3,12 @@ package entity;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.BasicStroke;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
 import Main.GamePanel;
 import entity.combat.CombatTarget;
+import entity.combat.EnemyBulletManager;
 import entity.combat.StatusEffect;
 import entity.combat.StatusEffectManager;
 
@@ -63,6 +65,13 @@ public class Monster implements CombatTarget {
     private boolean preparedCombatLocked;
     private double knockbackVelocityX, knockbackVelocityY, knockbackRemaining;
     private double knockbackRemainderX, knockbackRemainderY;
+
+    // Bullet-Hell AI System (Touhou / Soul Knight)
+    private double bulletHellCooldownTimer = 2.0;
+    private double bulletHellChargeTimer = 0.0;
+    private boolean bulletHellCharging = false;
+    private int encounterStage = 0;
+    private boolean isBossMonster = false;
 
     // Lấy "thời gian hiện tại" của game. Class con hãy dùng now()
     // thay cho System.currentTimeMillis().
@@ -271,10 +280,12 @@ public class Monster implements CombatTarget {
 
             case CHASE:
                 chasePlayer();
+                updateBulletHell(FRAME_MS / 1000.0);
                 break;
 
             case ATTACK:
                 attackPlayer();
+                updateBulletHell(FRAME_MS / 1000.0);
                 break;
 
             case HURT:
@@ -647,6 +658,10 @@ public class Monster implements CombatTarget {
     public void scaleForEncounter(int level, boolean boss, int bossPhase) {
         int stage = Math.max(0, Math.min(4, level));
         encounterBoss = boss;
+        encounterStage = stage;
+        isBossMonster = boss;
+        bulletHellCooldownTimer = 1.0 + Math.random() * 2.8;
+        bulletHellCharging = false;
         double hpScale = boss ? 1.45 + stage * .13 + bossPhase * .20 : 1.0 + stage * .10;
         double damageScale = boss ? 1.25 + stage * .10 + bossPhase * .20 : 1.0 + stage * .07;
         maxHp = Math.max(1, (int) Math.round(maxHp * hpScale));
@@ -667,6 +682,8 @@ public class Monster implements CombatTarget {
 
     @Override public double x() { return x + solidOffsetX + solidWidth / 2.0; }
     @Override public double y() { return y + solidOffsetY + solidHeight / 2.0 + combatOffsetY; }
+    public double feetX() { return x + solidOffsetX + solidWidth / 2.0; }
+    public double feetY() { return y + solidOffsetY + solidHeight / 2.0; }
     @Override public double radius() { return combatHitRadius; }
     @Override public long deathRevision() { return isDead() || state == MonsterState.DEAD ? 1 : 0; }
     @Override public boolean isAlive() { return hp > 0 && state != MonsterState.DEAD; }
@@ -981,5 +998,264 @@ public class Monster implements CombatTarget {
         g2.setColor(Color.RED);
         g2.fillOval(x, y, size, size);
 
+    }
+
+    // =========================================================================
+    // BULLET HELL ENGINE (TOUHOU / SOUL KNIGHT)
+    // =========================================================================
+
+    // Tối ưu hiệu năng: Cache trước các bảng màu cố định theo màn (Zero Allocation)
+    private static final Color[] STAGE_CORE_COLORS = {
+        new Color(195, 100, 255), // Màn 0: Tím Amethyst neon rực rỡ
+        new Color(40, 235, 140),  // Màn 1: Xanh lục bảo ngọc rực sáng
+        new Color(45, 220, 255),  // Màn 2: Lam băng giá phát quang
+        new Color(255, 75, 190),  // Màn 3: Hồng ma pháp rực rỡ
+        new Color(255, 115, 30)   // Màn 4: Cam lửa hỏa ngục rực sáng
+    };
+
+    private static final Color[] STAGE_GLOW_COLORS = {
+        new Color(165, 65, 255),
+        new Color(25, 205, 110),
+        new Color(20, 180, 255),
+        new Color(255, 45, 165),
+        new Color(255, 70, 15)
+    };
+
+    private static final Color[] STAGE_TELEGRAPH_COLORS = {
+        new Color(175, 80, 255),
+        new Color(40, 215, 130),
+        new Color(50, 205, 255),
+        new Color(255, 75, 175),
+        new Color(255, 90, 30)
+    };
+
+    private static final int[] STAGE_BASE_DAMAGES = {5, 7, 9, 12, 15};
+
+    private void updateBulletHell(double dt) {
+        if (player == null || hp <= 0 || state == MonsterState.DEAD) {
+            bulletHellCharging = false;
+            return;
+        }
+
+        // Tọa độ tâm quái & Player
+        double mx = x + GamePanel.TILE_SIZE / 2.0;
+        double my = y + GamePanel.TILE_SIZE / 2.0;
+        double px = player.getX() + GamePanel.TILE_SIZE / 2.0;
+        double py = player.getY() + GamePanel.TILE_SIZE / 2.0;
+        double dx = px - mx;
+        double dy = py - my;
+
+        // Chỉ bắn khi Player trong tầm phòng (520px, tối ưu khoảng cách bình phương tránh Math.hypot)
+        if (dx * dx + dy * dy > 520.0 * 520.0) {
+            bulletHellCharging = false;
+            return;
+        }
+
+        if (bulletHellCharging) {
+            bulletHellChargeTimer -= dt;
+            if (bulletHellChargeTimer <= 0) {
+                bulletHellCharging = false;
+                fireBulletHellAttack(mx, my, px, py);
+
+                // Thời gian hồi chiêu tiếp theo phân bổ theo độ khó từ DỄ đến KHÓ (màn dễ ít chiêu, màn khó nhiều chiêu):
+                double nextCooldown = switch (encounterStage) {
+                    case 0 -> 4.2 + Math.random() * 1.5; // Màn 0: 4.2s - 5.7s (thong thả, ít tung chiêu)
+                    case 1 -> 3.4 + Math.random() * 1.2; // Màn 1: 3.4s - 4.6s
+                    case 2 -> 2.7 + Math.random() * 1.0; // Màn 2: 2.7s - 3.7s
+                    case 3 -> 2.1 + Math.random() * 0.8; // Màn 3: 2.1s - 2.9s
+                    default -> 1.6 + Math.random() * 0.7;// Màn 4: 1.6s - 2.3s (dày đặc, tung chiêu liên tục)
+                };
+                if (isBossMonster) nextCooldown *= 0.70;
+                bulletHellCooldownTimer = nextCooldown;
+            }
+        } else {
+            bulletHellCooldownTimer -= dt;
+            if (bulletHellCooldownTimer <= 0) {
+                bulletHellCharging = true;
+                bulletHellChargeTimer = getBulletHellChargeDuration();
+            }
+        }
+    }
+
+    private double getBulletHellChargeDuration() {
+        double base = switch (encounterStage) {
+            case 0 -> 0.70; // Màn dễ tụ lực lâu hơn để người chơi kịp nhận biết và né
+            case 1 -> 0.60;
+            case 2 -> 0.52;
+            case 3 -> 0.45;
+            default -> 0.40;
+        };
+        return isBossMonster ? base * 0.85 : base;
+    }
+
+    private void fireBulletHellAttack(double mx, double my, double px, double py) {
+        int stageIdx = Math.max(0, Math.min(STAGE_CORE_COLORS.length - 1, encounterStage));
+        Color core = STAGE_CORE_COLORS[stageIdx];
+        Color glow = STAGE_GLOW_COLORS[stageIdx];
+        int damage = STAGE_BASE_DAMAGES[stageIdx];
+        if (isBossMonster) damage = (int) Math.round(damage * 1.2);
+
+        // Phân bổ số lượng chiêu: Màn dễ ít chiêu (3 chiêu), màn khó nhiều chiêu (đủ 5 chiêu)
+        // Boss ở MỌI màn đều có đủ cả 5 chiêu!
+        int availableSkills = isBossMonster ? 5 : switch (encounterStage) {
+            case 0 -> 3; // Màn 0: 3 chiêu cơ bản (Quạt, Vòng tròn, Hoa cải nhẹ)
+            case 1 -> 4; // Màn 1: 4 chiêu (thêm Quạt nảy tường)
+            default -> 5; // Màn 2, 3, 4: Đầy đủ cả 5 chiêu (thêm Vòi rồng xoắn ốc)
+        };
+
+        int skill = (int) (Math.random() * availableSkills);
+
+        switch (skill) {
+            case 0 -> {
+                // CHIÊU 1: CHÙM ĐẠN HÌNH RẺ QUẠT (Fan Spread)
+                int count;
+                double speed, spread;
+                switch (encounterStage) {
+                    case 0 -> { count = isBossMonster ? 5 : 3; speed = 88.0; spread = 36.0; }
+                    case 1 -> { count = isBossMonster ? 7 : 5; speed = 105.0; spread = 46.0; }
+                    case 2 -> { count = isBossMonster ? 9 : 7; speed = 118.0; spread = 56.0; }
+                    case 3 -> { count = isBossMonster ? 11 : 9; speed = 132.0; spread = 68.0; }
+                    default -> { count = isBossMonster ? 13 : 11; speed = 145.0; spread = 80.0; }
+                }
+                EnemyBulletManager.spawnFan(mx, my, px, py, count, spread, speed, damage, core, glow);
+            }
+            case 1 -> {
+                // CHIÊU 2: VÒNG TRÒN / TINH TÚ / VÒNG KÉP 360° (Ring / Star Cross / Double Ring)
+                switch (encounterStage) {
+                    case 0 -> {
+                        int count = isBossMonster ? 8 : 6;
+                        EnemyBulletManager.spawnRing(mx, my, count, 0, 85.0, damage, core, glow);
+                    }
+                    case 1 -> {
+                        int branches = isBossMonster ? 10 : 8;
+                        EnemyBulletManager.spawnCross(mx, my, Math.atan2(py - my, px - mx), branches, 100.0, damage, core, glow);
+                    }
+                    case 2 -> {
+                        int count = isBossMonster ? 16 : 12;
+                        EnemyBulletManager.spawnRing(mx, my, count, 0, 118.0, damage, core, glow);
+                    }
+                    case 3 -> {
+                        int count = isBossMonster ? 20 : 16;
+                        EnemyBulletManager.spawnRing(mx, my, count, 0, 125.0, damage, core, glow);
+                        EnemyBulletManager.spawnFan(mx, my, px, py, 3, 22.0, 135.0, damage, core, glow);
+                    }
+                    default -> {
+                        int count = isBossMonster ? 20 : 16;
+                        EnemyBulletManager.spawnDoubleRing(mx, my, count, 142.0, damage, core, glow);
+                    }
+                }
+            }
+            case 2 -> {
+                // CHIÊU 3: BÃO HOA CẢI TÁN XẠ (Chaotic Shotgun Burst)
+                int count;
+                double speed;
+                switch (encounterStage) {
+                    case 0 -> { count = isBossMonster ? 9 : 6; speed = 86.0; }
+                    case 1 -> { count = isBossMonster ? 12 : 9; speed = 102.0; }
+                    case 2 -> { count = isBossMonster ? 16 : 13; speed = 118.0; }
+                    case 3 -> { count = isBossMonster ? 21 : 17; speed = 132.0; }
+                    default -> { count = isBossMonster ? 26 : 22; speed = 145.0; }
+                }
+                EnemyBulletManager.spawnChaoticShotgun(mx, my, px, py, count, speed, damage, core, glow);
+            }
+            case 3 -> {
+                // CHIÊU 4: CHÙM ĐẠN NẢY TƯỜNG (Bouncing Fan)
+                int count, bounces;
+                double speed, spread;
+                switch (encounterStage) {
+                    case 0 -> { count = isBossMonster ? 5 : 3; bounces = 1; speed = 86.0; spread = 36.0; }
+                    case 1 -> { count = isBossMonster ? 6 : 4; bounces = 1; speed = 102.0; spread = 44.0; }
+                    case 2 -> { count = isBossMonster ? 7 : 5; bounces = 2; speed = 115.0; spread = 50.0; }
+                    case 3 -> { count = isBossMonster ? 9 : 7; bounces = 2; speed = 128.0; spread = 58.0; }
+                    default -> { count = isBossMonster ? 11 : 9; bounces = 3; speed = 140.0; spread = 66.0; }
+                }
+                EnemyBulletManager.spawnBouncingFan(mx, my, px, py, count, spread, speed, damage, core, glow, bounces);
+            }
+            default -> {
+                // CHIÊU 5: VÒI RỒNG XOẮN ỐC LIÊN THANH (Spiral Stream)
+                int count;
+                double speed;
+                switch (encounterStage) {
+                    case 0 -> { count = isBossMonster ? 14 : 10; speed = 88.0; }
+                    case 1 -> { count = isBossMonster ? 18 : 14; speed = 105.0; }
+                    case 2 -> { count = isBossMonster ? 22 : 18; speed = 120.0; }
+                    case 3 -> { count = isBossMonster ? 30 : 24; speed = 130.0; }
+                    default -> { count = isBossMonster ? 38 : 30; speed = 145.0; }
+                }
+                EnemyBulletManager.spawnSpiral(mx, my, count, Math.atan2(py - my, px - mx), speed, damage, core, glow);
+            }
+        }
+    }
+
+    public void drawBulletHellTelegraph(Graphics2D g2) {
+        if (!bulletHellCharging || hp <= 0 || state == MonsterState.DEAD) return;
+
+        int mx = (int) Math.round(x + GamePanel.TILE_SIZE / 2.0);
+        int my = (int) Math.round(y + GamePanel.TILE_SIZE / 2.0);
+
+        int stageIdx = Math.max(0, Math.min(STAGE_TELEGRAPH_COLORS.length - 1, encounterStage));
+        Color stageColor = STAGE_TELEGRAPH_COLORS[stageIdx];
+
+        double maxCharge = getBulletHellChargeDuration();
+        double progress = Math.max(0.0, Math.min(1.0, bulletHellChargeTimer / maxCharge));
+        int r = (int) Math.round(12.0 + progress * 22.0);
+        int alpha = (int) Math.round(100 + (1.0 - progress) * 155);
+
+        var oldComp = g2.getComposite();
+        var oldHints = g2.getRenderingHints();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        g2.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, alpha / 255f));
+
+        // 1. VÒNG MA PHÁP RETICLE 16-BIT (4 góc ngắm pixel co dần về tâm)
+        int cornerLen = Math.max(4, r / 3);
+        g2.setColor(stageColor);
+
+        // Góc trên-trái
+        g2.fillRect(mx - r, my - r, cornerLen, 2);
+        g2.fillRect(mx - r, my - r, 2, cornerLen);
+
+        // Góc trên-phải
+        g2.fillRect(mx + r - cornerLen, my - r, cornerLen, 2);
+        g2.fillRect(mx + r - 2, my - r, 2, cornerLen);
+
+        // Góc dưới-trái
+        g2.fillRect(mx - r, my + r - 2, cornerLen, 2);
+        g2.fillRect(mx - r, my + r - cornerLen, 2, cornerLen);
+
+        // Góc dưới-phải
+        g2.fillRect(mx + r - cornerLen, my + r - 2, cornerLen, 2);
+        g2.fillRect(mx + r - 2, my + r - cornerLen, 2, cornerLen);
+
+        // 4 vạch ngắm pixel hướng chính (N, S, E, W)
+        g2.fillRect(mx - 1, my - r - 3, 2, 4);
+        g2.fillRect(mx - 1, my + r, 2, 4);
+        g2.fillRect(mx - r - 3, my - 1, 4, 2);
+        g2.fillRect(mx + r, my - 1, 4, 2);
+
+        // Tâm cảnh báo điểm sáng pixel trắng
+        g2.setColor(Color.WHITE);
+        g2.fillRect(mx - 1, my - 1, 3, 3);
+
+        // 2. BIỂU TƯỢNG CẢNH BÁO [ ! ] 16-BIT RETRO JRPG TRÊN ĐẦU QUÁI
+        g2.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 1.0f));
+        int alertX = mx;
+        int alertY = (int) Math.round(my - GamePanel.TILE_SIZE * 0.75);
+
+        // Hộp thoại pixel 1px viền đen
+        g2.setColor(new Color(15, 10, 15));
+        g2.fillRect(alertX - 5, alertY - 14, 11, 13);
+        g2.fillRect(alertX - 1, alertY - 1, 3, 2); // Chóp nhọn trỏ xuống
+
+        // Thân hộp thoại màu vàng tươi / màu theo màn
+        g2.setColor(new Color(255, 220, 40));
+        g2.fillRect(alertX - 4, alertY - 13, 9, 11);
+
+        // Chấm than pixel màu đỏ sẫm đặc trưng
+        g2.setColor(new Color(190, 20, 20));
+        g2.fillRect(alertX - 1, alertY - 11, 3, 5); // Thân chấm than
+        g2.fillRect(alertX - 1, alertY - 5, 3, 2);  // Chấm chân
+
+        g2.setComposite(oldComp);
+        g2.setRenderingHints(oldHints);
     }
 }

@@ -585,6 +585,14 @@ public class Skeleton extends Monster {
             return;
         }
 
+        // Đòn kết liễu tối thượng / Debug kill phá vỡ mọi khiên chắn
+        if (damage >= 99999) {
+            guarding = false;
+            shieldReady = false;
+            super.takeDamage(damage);
+            return;
+        }
+
         // Đang giơ khiên: chặn toàn bộ sát thương
         if (guarding) {
             return;

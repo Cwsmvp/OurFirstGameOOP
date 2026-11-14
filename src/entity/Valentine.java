@@ -1035,6 +1035,13 @@ public class Valentine extends Monster {
             return;
         }
 
+        // Đòn kết liễu tối thượng / Debug kill phá vỡ mọi trạng thái bất tử
+        if (damage >= 99999) {
+            action = Action.NONE;
+            super.takeDamage(damage);
+            return;
+        }
+
         // Bất tử: chuyển giai đoạn / Idle_2 / giơ khiên
         if (isInvulnerable()) {
 

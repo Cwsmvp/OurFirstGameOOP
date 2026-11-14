@@ -12,9 +12,11 @@ import entity.combat.EffectManager;
 import entity.combat.Hitbox;
 import entity.combat.StatusEffect;
 import entity.combat.Wielder;
+import entity.combat.EnemyBulletManager;
 import entity.weapons.WeaponManager;
 
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.event.KeyEvent;
 import java.awt.Color;
 import java.awt.AlphaComposite;
@@ -27,6 +29,7 @@ import java.util.Comparator;
 import entity.combat.WielderControl;
 import map.GameMap;
 import map.MapHooks;
+import map.MapInteractionManager;
 import map.Room;
 
 public class PlayState extends GameState {
@@ -42,7 +45,9 @@ public class PlayState extends GameState {
     private final CombatHud hud = new CombatHud();
     private final WeaponManager weaponManager;
     private final GameMap gameMap;
+    private final MapInteractionManager mapInteraction = new MapInteractionManager();
     private final Map<Room, List<Monster>> roomMonsters = new HashMap<>();
+    private final Map<Room, List<Monster>> preloadedMonsters = new HashMap<>();
     private final Map<Monster, MapStatus> mapMonsterStatuses = new HashMap<>();
     private double cameraX, cameraY;
     private double cameraZoom=1,cameraZoomStart=1,cameraZoomTarget=1,cameraZoomElapsed,cameraZoomDuration;
@@ -50,6 +55,7 @@ public class PlayState extends GameState {
     private String mapMessage = "";
     private double messageSeconds;
     private boolean finished;
+    private boolean showLargeMap;
     private int aimX = 620, aimY = 270;
     private boolean drawHitboxes;
     private double shakeRemaining, shakeStrength, shakePhase;
@@ -76,6 +82,8 @@ public class PlayState extends GameState {
         gameMap = gsm.gp.getGameMap();
         combatControl.player = gsm.gp.getPlayer();
         connectMap();
+        mapInteraction.onLevelChange(gameMap.getLevel(), gameMap);
+        preloadLevelMonsters();
         updateCamera();
     }
 
@@ -92,10 +100,17 @@ public class PlayState extends GameState {
             }
             public void damageArea(Hitbox hitbox, int damage) {
                 gameMap.damageArea(hitbox::intersects, damage);
+                EnemyBulletManager.destroyBulletsInHitbox(hitbox, effects);
             }
         });
         gameMap.setHooks(new MapHooks() {
             @Override public void onRoomEnter(Room room) { spawnRoomMonsters(room); }
+            @Override public void onRoomCleared(Room room) {
+                mapInteraction.onRoomCleared(room, gameMap.getTileSize());
+            }
+            @Override public void onPropBreak(String kind, double x, double y) {
+                mapInteraction.onPropBreak(kind, x, y);
+            }
             @Override public void damagePlayer(int amount, String source) {
                 gsm.gp.getPlayer().takeDamage(amount);
             }
@@ -148,6 +163,9 @@ public class PlayState extends GameState {
                 context.setTarget(null);
                 mapSlowSeconds = mapStunSeconds = poisonSeconds = poisonTick = 0;
                 mapMonsterStatuses.clear();
+                EnemyBulletManager.clear();
+                mapInteraction.onLevelChange(level, gameMap);
+                preloadLevelMonsters();
                 combatControl.unlockMovement();
                 combatControl.unlockCamera();
                 gsm.gp.placePlayerAtSpawn();
@@ -165,28 +183,67 @@ public class PlayState extends GameState {
         });
     }
 
-    private void spawnRoomMonsters(Room room) {
+    /**
+     * Tối ưu hóa triệt để giật lag: Preload quái vật của tất cả phòng ngay khi nạp tầng.
+     * Khi bước qua cửa phòng, quái đã sẵn sàng trong RAM, loại bỏ hoàn toàn việc đọc ảnh từ ổ đĩa (0ms lag).
+     */
+    private void preloadLevelMonsters() {
+        preloadedMonsters.clear();
         int level = gameMap.getLevel();
-        int baseCount = switch (room.getType()) {
-            case "large" -> 3;
-            case "medium" -> 2;
-            default -> 1;
-        };
-        int count = room.isBoss()
-                ? 1 + (level >= 3 ? 3 : 2)
-                : Math.max(5, baseCount + level / 2);
-        List<Monster> spawned = new ArrayList<>();
-        int index = 0;
-        for (double[] point : gameMap.getSpawnPoints(room, count)) {
-            boolean mainBoss = room.isBoss() && index == 0;
-            Monster monster = MonsterCatalog.createEncounter(level, mainBoss, room.getPhase(), gsm.gp,
-                    gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
-                    (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
-            if (room.isBoss() && !mainBoss) monster.increaseMaxHealth(1.25);
+        List<Room> rooms = gameMap.getRooms();
+        if (rooms == null) return;
+        for (Room room : rooms) {
+            if (!room.isCombatRoom()) continue;
+            int baseCount = switch (room.getType()) {
+                case "large" -> 3;
+                case "medium" -> 2;
+                default -> 1;
+            };
+            int count = room.isBoss()
+                    ? 1
+                    : baseCount + level / 2;
+            List<Monster> list = new ArrayList<>();
+            int index = 0;
+            for (double[] point : gameMap.getSpawnPoints(room, count)) {
+                boolean mainBoss = room.isBoss() && index == 0;
+                Monster monster = MonsterCatalog.createEncounter(level, mainBoss, room.getPhase(), gsm.gp,
+                        gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                        (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+                if (room.isBoss() && !mainBoss) monster.increaseMaxHealth(1.25);
+                list.add(monster);
+                index++;
+            }
+            preloadedMonsters.put(room, list);
+        }
+    }
+
+    private void spawnRoomMonsters(Room room) {
+        List<Monster> spawned = preloadedMonsters.remove(room);
+        if (spawned == null || spawned.isEmpty()) {
+            int level = gameMap.getLevel();
+            int baseCount = switch (room.getType()) {
+                case "large" -> 3;
+                case "medium" -> 2;
+                default -> 1;
+            };
+            int count = room.isBoss()
+                    ? 1
+                    : baseCount + level / 2;
+            spawned = new ArrayList<>();
+            int index = 0;
+            for (double[] point : gameMap.getSpawnPoints(room, count)) {
+                boolean mainBoss = room.isBoss() && index == 0;
+                Monster monster = MonsterCatalog.createEncounter(level, mainBoss, room.getPhase(), gsm.gp,
+                        gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                        (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+                if (room.isBoss() && !mainBoss) monster.increaseMaxHealth(1.25);
+                spawned.add(monster);
+                index++;
+            }
+        }
+        for (Monster monster : spawned) {
             monster.alertPlayer();
-            spawned.add(monster);
             gsm.gp.getMonsters().add(monster);
-            index++;
         }
         roomMonsters.put(room, spawned);
     }
@@ -202,6 +259,45 @@ public class PlayState extends GameState {
         gameMap.clearRoom();
         if (room.isCleared()) roomMonsters.remove(room);
         else spawnRoomMonsters(room); // The final boss has three phases.
+    }
+
+    private void debugKillRoomMonsters() {
+        int killed = 0;
+        Room room = gameMap.getActiveRoom();
+        if (room != null && roomMonsters.containsKey(room)) {
+            List<Monster> occupants = roomMonsters.get(room);
+            if (occupants != null) {
+                for (Monster monster : occupants) {
+                    if (monster != null && monster.isAlive()) {
+                        monster.takeDamage(999999);
+                        killed++;
+                    }
+                }
+            }
+        }
+        for (Monster monster : gsm.gp.getMonsters()) {
+            if (monster != null && monster.isAlive()) {
+                monster.takeDamage(999999);
+                killed++;
+            }
+        }
+        updateRoomProgress();
+        refreshCombatTargets();
+        if (killed > 0) {
+            mapMessage = "F5: Đã tiêu diệt " + killed + " quái vật trong phòng!";
+        } else {
+            mapMessage = "F5: Không có quái vật nào trong phòng!";
+        }
+        messageSeconds = 2.5;
+    }
+
+    private void jumpToLevel(int targetLevel) {
+        if (targetLevel < 0 || targetLevel >= 5) return;
+        finished = false;
+        showLargeMap = false;
+        gameMap.jumpToLevel(targetLevel);
+        mapMessage = "Ctrl+Shift: Đã chuyển nhanh sang Màn " + (targetLevel + 1) + " · " + gameMap.getLevelName();
+        messageSeconds = 3.5;
     }
 
     private void updateCamera() {
@@ -253,16 +349,26 @@ public class PlayState extends GameState {
         else shakeStrength = 0;
         shakePhase += simulationDelta;
         if (player != null && player.hp > 0) {
+            if (mapInteraction.isBerserkActive()) {
+                player.setIncomingDamageReduction(0.50);
+            } else {
+                player.setIncomingDamageReduction(0.0);
+            }
             double movementSpeed = combatControl.movementLocked()
                     ? 0
-                    : combatControl.movementSpeedMultiplier() * (mapSlowSeconds > 0 ? .5 : 1);
+                    : combatControl.movementSpeedMultiplier() * (mapSlowSeconds > 0 ? .5 : 1) * mapInteraction.getSpeedMultiplier();
             player.update(simulationDelta, movementSpeed);
+            mapInteraction.update(simulationDelta,
+                    player.getX() + GamePanel.TILE_SIZE / 2.0,
+                    player.getY() + GamePanel.TILE_SIZE / 2.0,
+                    player, weaponManager, effects, gsm.gp.getMonsters(), gameMap.getLevel());
         }
         gameMap.update(simulationDelta, player.getX() + GamePanel.TILE_SIZE / 2.0,
                 player.getY() + GamePanel.TILE_SIZE / 2.0);
         updateCamera();
         // Cập nhật quái vật (khi pause, hàm này không được gọi nên quái đứng yên)
         gsm.gp.updateMonsters();
+        EnemyBulletManager.update(simulationDelta, player, gameMap, effects);
         refreshCombatTargets();
         if (player != null && !playerStunned()) weaponManager.update(simulationDelta,wielderView,context);
         updateRoomProgress();
@@ -292,6 +398,7 @@ public class PlayState extends GameState {
 
                 // 2. GROUND_FX: ground shadows, telegraphs and weapon ground effects.
                 weaponManager.drawUnder(world,wielderView,context);
+                mapInteraction.draw(world, player.getX() + GamePanel.TILE_SIZE / 2.0, player.getY() + GamePanel.TILE_SIZE / 2.0);
 
                 // 3. ENTITY: interleave player, monsters and extra weapon entities by their feet Y.
                 List<Monster> orderedMonsters = monsterDrawOrder;
@@ -346,6 +453,7 @@ public class PlayState extends GameState {
                 }
                 // 4. AIR_FX: projectiles, particles, slashes and afterimages.
                 effects.drawAirEffects(world);
+                EnemyBulletManager.draw(world);
                 weaponManager.drawTop(world,wielderView,context);
                 context.drawHitboxes(world);
                 drawMapMonsterStatuses(g2);
@@ -376,21 +484,182 @@ public class PlayState extends GameState {
         // 8. HUD: screen-space, drawn after all camera-space layers.
         drawBossHealthBar(g2);
         if (player != null) hud.draw(g2, weaponManager.current(), player);
-        gameMap.drawMinimap(g2, GamePanel.GAME_WIDTH - 190, 44, 180, 128);
+
+        // --- Minimap: square 220×220, top-right corner ---
+        final int MM_SIZE = 220;
+        final int MM_X = GamePanel.GAME_WIDTH - MM_SIZE - 4;
+        final int MM_Y = 44;
+        java.util.List<double[]> monsterDots = new java.util.ArrayList<>();
+        for (Monster m : gsm.gp.getMonsters()) {
+            if (m.isAlive()) {
+                monsterDots.add(new double[]{m.x(), m.y(), m.isEncounterBoss() ? 1.0 : 0.0});
+            }
+        }
+        gameMap.drawMinimap(g2, MM_X, MM_Y, MM_SIZE, MM_SIZE, monsterDots, mapInteraction.getPoiPositions(), 3.5);
+
+        // --- Level label below minimap ---
         g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         g2.setColor(new Color(10, 12, 18, 200));
-        g2.fillRoundRect(GamePanel.GAME_WIDTH - 260, 178, 250, 28, 8, 8);
+        g2.fillRoundRect(MM_X, MM_Y + MM_SIZE + 4, MM_SIZE, 38, 8, 8);
         g2.setColor(new Color(255, 231, 178));
         g2.drawString("Màn " + (gameMap.getLevel() + 1) + " · " + gameMap.getLevelName(),
-                GamePanel.GAME_WIDTH - 250, 197);
+                MM_X + 8, MM_Y + MM_SIZE + 18);
+        g2.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        g2.setColor(new Color(180, 205, 235));
+        g2.drawString("[M] Xem bản đồ lớn", MM_X + 8, MM_Y + MM_SIZE + 32);
+
         if (messageSeconds > 0 || finished) {
             int width = g2.getFontMetrics().stringWidth(mapMessage) + 24;
             int x = (GamePanel.GAME_WIDTH - width) / 2;
-            g2.setColor(new Color(10, 12, 18, 210));
-            g2.fillRoundRect(x, 92, width, 30, 10, 10);
+            g2.setColor(new Color(10, 12, 18, 240));
+            g2.fillRect(x - 1, 91, width + 2, 32);
+            g2.setColor(new Color(24, 30, 44, 230));
+            g2.fillRect(x, 92, width, 30);
+            g2.setColor(new Color(90, 130, 180));
+            g2.drawRect(x, 92, width, 30);
             g2.setColor(Color.WHITE);
             g2.drawString(mapMessage, x + 12, 112);
         }
+
+        // 9. LARGE_MAP: full map overlay when M is pressed
+        if (showLargeMap) {
+            drawLargeMap(g2, monsterDots);
+        }
+    }
+
+    private void drawLargeMap(Graphics2D g2, List<double[]> monsterDots) {
+        // Nền tối mờ toàn cảnh
+        g2.setColor(new Color(0, 0, 0, 195));
+        g2.fillRect(0, 0, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
+
+        int mapW = 760, mapH = 460;
+        int mapX = (GamePanel.GAME_WIDTH - mapW) / 2;
+        int mapY = (GamePanel.GAME_HEIGHT - mapH) / 2;
+
+        var oldHints = g2.getRenderingHints();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+
+        // KHUNG HỘP THOẠI 16-BIT RETRO WINDOW (Phẳng, viền chạm trổ kim loại)
+        // 1px viền đen ngoài
+        g2.setColor(new Color(10, 12, 18));
+        g2.fillRect(mapX - 2, mapY - 2, mapW + 4, mapH + 4);
+
+        // Nền đá phiến xanh đen đậm
+        g2.setColor(new Color(16, 20, 30, 252));
+        g2.fillRect(mapX, mapY, mapW, mapH);
+
+        // Viền gờ kim loại 16-bit (Beveled frame: Sáng trên/trái, Tối dưới/phải)
+        g2.setColor(new Color(100, 140, 190));
+        g2.fillRect(mapX, mapY, mapW, 2);
+        g2.fillRect(mapX, mapY, 2, mapH);
+        g2.setColor(new Color(25, 35, 52));
+        g2.fillRect(mapX, mapY + mapH - 2, mapW, 2);
+        g2.fillRect(mapX + mapW - 2, mapY, 2, mapH);
+
+        // 4 Đinh tán kim loại 16-bit (Rivets) ở 4 góc cửa sổ
+        g2.setColor(new Color(255, 220, 80));
+        g2.fillRect(mapX + 3, mapY + 3, 3, 3);
+        g2.fillRect(mapX + mapW - 6, mapY + 3, 3, 3);
+        g2.fillRect(mapX + 3, mapY + mapH - 6, 3, 3);
+        g2.fillRect(mapX + mapW - 6, mapY + mapH - 6, 3, 3);
+
+        // Thanh tiêu đề 16-bit (Header Bar)
+        g2.setColor(new Color(24, 32, 48));
+        g2.fillRect(mapX + 2, mapY + 2, mapW - 4, 32);
+        g2.setColor(new Color(60, 80, 110));
+        g2.fillRect(mapX + 2, mapY + 34, mapW - 4, 1); // Rãnh chia 1px
+
+        g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        g2.setColor(new Color(255, 230, 160));
+        g2.drawString("BẢN ĐỒ TOÀN CẢNH · MÀN " + (gameMap.getLevel() + 1) + " - " + gameMap.getLevelName(),
+                mapX + 16, mapY + 23);
+
+        g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        g2.setColor(new Color(180, 200, 220));
+        String closeHint = "[M] hoặc [ESC] để đóng";
+        int hintW = g2.getFontMetrics().stringWidth(closeHint);
+        g2.drawString(closeHint, mapX + mapW - hintW - 16, mapY + 23);
+
+        // Khung nhìn bản đồ lõm 16-bit (Inset Viewport)
+        int viewX = mapX + 14;
+        int viewY = mapY + 44;
+        int viewW = mapW - 28;
+        int viewH = mapH - 80;
+
+        // Viền lõm inset viewport
+        g2.setColor(new Color(8, 12, 18));
+        g2.fillRect(viewX - 2, viewY - 2, viewW + 4, viewH + 4);
+        g2.setColor(new Color(20, 25, 36));
+        g2.fillRect(viewX - 1, viewY - 1, viewW + 2, viewH + 2);
+
+        gameMap.drawMinimap(g2, viewX, viewY, viewW, viewH, monsterDots, mapInteraction.getPoiPositions(), 1.0);
+
+        g2.setRenderingHints(oldHints);
+
+        // Bottom legend
+        int legY = mapY + mapH - 12;
+        g2.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+
+        int lx = mapX + 16;
+
+        // Lobby
+        g2.setColor(new Color(120, 200, 140));
+        g2.fillRect(lx, legY - 9, 10, 10);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Sảnh", lx + 14, legY);
+        lx += 55;
+
+        // Normal Room
+        g2.setColor(new Color(170, 170, 190));
+        g2.fillRect(lx, legY - 9, 10, 10);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Phòng quái", lx + 14, legY);
+        lx += 85;
+
+        // Cleared
+        g2.setColor(new Color(110, 110, 130));
+        g2.fillRect(lx, legY - 9, 10, 10);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Đã dọn dẹp", lx + 14, legY);
+        lx += 85;
+
+        // Boss
+        g2.setColor(new Color(200, 60, 50));
+        g2.fillRect(lx, legY - 9, 10, 10);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Phòng Boss", lx + 14, legY);
+        lx += 85;
+
+        // Player
+        g2.setColor(new Color(60, 210, 255));
+        g2.fillOval(lx, legY - 9, 10, 10);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Bạn", lx + 14, legY);
+        lx += 50;
+
+        // Monster
+        g2.setColor(new Color(255, 45, 45));
+        g2.fillOval(lx, legY - 9, 10, 10);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Quái", lx + 14, legY);
+        lx += 50;
+
+        // Chest
+        g2.setColor(new Color(255, 215, 0));
+        int[] clx = {lx + 5, lx + 9, lx + 5, lx + 1};
+        int[] cly = {legY - 9, legY - 5, legY - 1, legY - 5};
+        g2.fillPolygon(clx, cly, 4);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Rương", lx + 13, legY);
+        lx += 60;
+
+        // Shrine
+        g2.setColor(new Color(60, 240, 210));
+        int[] slx = {lx + 5, lx + 9, lx + 5, lx + 1};
+        int[] sly = {legY - 9, legY - 5, legY - 1, legY - 5};
+        g2.fillPolygon(slx, sly, 4);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Suối/Đài", lx + 13, legY);
     }
 
     private void drawBossHealthBar(Graphics2D g) {
@@ -409,18 +678,63 @@ public class PlayState extends GameState {
 
     @Override
     public void keyPressed(int k) {
+        boolean ctrl = gsm.gp.getKeyHandler() != null && gsm.gp.getKeyHandler().isCtrlDown();
+        boolean shift = gsm.gp.getKeyHandler() != null && gsm.gp.getKeyHandler().isShiftDown();
+
+        if (ctrl && shift) {
+            int targetLevel = -1;
+            if (k == KeyEvent.VK_1 || k == KeyEvent.VK_NUMPAD1 || k == KeyEvent.VK_EXCLAMATION_MARK) targetLevel = 0;
+            else if (k == KeyEvent.VK_2 || k == KeyEvent.VK_NUMPAD2 || k == KeyEvent.VK_AT) targetLevel = 1;
+            else if (k == KeyEvent.VK_3 || k == KeyEvent.VK_NUMPAD3 || k == KeyEvent.VK_NUMBER_SIGN) targetLevel = 2;
+            else if (k == KeyEvent.VK_4 || k == KeyEvent.VK_NUMPAD4 || k == KeyEvent.VK_DOLLAR) targetLevel = 3;
+            else if (k == KeyEvent.VK_5 || k == KeyEvent.VK_NUMPAD5) targetLevel = 4;
+
+            if (targetLevel >= 0) {
+                jumpToLevel(targetLevel);
+                return;
+            }
+        }
+
         if (finished) {
             if (k == KeyEvent.VK_ESCAPE) gsm.showMenu();
             return;
         }
+        if (k == KeyEvent.VK_M) {
+            showLargeMap = !showLargeMap;
+            return;
+        }
         if (k == KeyEvent.VK_ESCAPE) {
+            if (showLargeMap) {
+                showLargeMap = false;
+                return;
+            }
             Player player=gsm.gp.getPlayer();if(player!=null)weaponManager.onPause(wielderView,context);
             requestSlowMotion(0,1);
             gsm.changeState(new PauseState(gsm, this));
-        } else if(k==KeyEvent.VK_Q){if(!playerStunned())weaponManager.cast(1,wielderView);
-        } else if(k==ULTIMATE_KEY){if(!playerStunned())weaponManager.cast(2,wielderView);
+            return;
+        } else if(k==KeyEvent.VK_E){
+            if(!playerStunned() && !showLargeMap) {
+                Player player = gsm.gp.getPlayer();
+                if (player != null) {
+                    mapInteraction.interact(player.getX() + GamePanel.TILE_SIZE / 2.0,
+                            player.getY() + GamePanel.TILE_SIZE / 2.0,
+                            player, weaponManager, effects, gsm.gp.getMonsters());
+                }
+            }
+        } else if(k==KeyEvent.VK_Q){if(!playerStunned() && !showLargeMap)weaponManager.cast(1,wielderView);
+        } else if(k==ULTIMATE_KEY){if(!playerStunned() && !showLargeMap)weaponManager.cast(2,wielderView);
         } else if(k==KeyEvent.VK_F3){drawHitboxes=!drawHitboxes;context.setDrawHitboxes(drawHitboxes);
-        } else if(k==KeyEvent.VK_F4){weaponManager.debugFillEnergy();
+        } else if(k==KeyEvent.VK_F4){
+            weaponManager.debugFillEnergy();
+            Player player = gsm.gp.getPlayer();
+            if (player != null) {
+                player.hp = Player.MAX_HP;
+                player.shield = Player.MAX_SHIELD;
+            }
+            mapMessage = "F4: Đã hồi đầy Năng lượng Ulti, Kỹ năng, HP và Giáp!";
+            messageSeconds = 2.5;
+        } else if(k==KeyEvent.VK_F5){
+            debugKillRoomMonsters();
         } else if(k>=KeyEvent.VK_1&&k<=KeyEvent.VK_7){weaponManager.select(k-KeyEvent.VK_0);
         }
     }
@@ -430,7 +744,7 @@ public class PlayState extends GameState {
     }
 
     @Override public void mouseMoved(int x,int y){aimX=x;aimY=y;selectCombatTarget();}
-    @Override public void mousePressed(int x,int y){if(finished||playerStunned())return;aimX=x;aimY=y;selectCombatTarget();weaponManager.setBasicAttackHeld(true);weaponManager.cast(0,wielderView);}
+    @Override public void mousePressed(int x,int y){if(finished||playerStunned()||showLargeMap)return;aimX=x;aimY=y;selectCombatTarget();weaponManager.setBasicAttackHeld(true);weaponManager.cast(0,wielderView);}
     @Override public void mouseReleased(int x,int y){aimX=x;aimY=y;weaponManager.setBasicAttackHeld(false);}
     @Override public void cancelMouseInput(){weaponManager.setBasicAttackHeld(false);}
 
@@ -487,6 +801,7 @@ public class PlayState extends GameState {
             g.scale(scale, scale);
             g.translate(-anchorX, -anchorY);
             monster.draw(g);
+            monster.drawBulletHellTelegraph(g);
         } finally {
             g.setTransform(old);
         }
@@ -519,7 +834,7 @@ public class PlayState extends GameState {
         public void unlockCamera(){cameraLocked=false;}
         boolean cameraLocked(){return cameraLocked;}
         public void setDamageReduction(double fraction,double seconds){damageReduction=Math.max(damageReduction,Math.max(0,Math.min(1,fraction)));damageReductionSeconds=Math.max(damageReductionSeconds,seconds);syncDamageReduction();}
-        public double damageReduction(){return damageReductionSeconds>0?damageReduction:0;}
+        public double damageReduction(){return (invulnerableSeconds>0)?1.0:(damageReductionSeconds>0?damageReduction:0);}
         private void syncDamageReduction(){if(player!=null)player.setIncomingDamageReduction(damageReduction());}
     }
     private static final class MapStatus {
