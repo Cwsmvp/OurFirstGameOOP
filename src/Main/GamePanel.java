@@ -153,6 +153,10 @@ public class GamePanel extends JPanel {
         return gameMap;
     }
 
+    public KeyHandler getKeyHandler() {
+        return keyHandler;
+    }
+
     public void placePlayerAtSpawn() {
         double halfTile = TILE_SIZE / 2.0;
         player.setMovementResolver(null);

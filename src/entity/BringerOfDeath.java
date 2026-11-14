@@ -780,6 +780,13 @@ public class BringerOfDeath extends Monster {
     @Override
     public void takeDamage(int damage) {
 
+        if (damage >= 99999) {
+            casting = false;
+            vanished = false;
+            super.takeDamage(damage);
+            return;
+        }
+
         // Từ lúc bắt đầu Cast tới lúc hiện lại (Cast -> ẩn -> hiện) đều không nhận sát thương
         if (isInvulnerable()) {
             return;

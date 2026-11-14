@@ -26,6 +26,10 @@ public final class WeaponManager {
         return current;
     }
 
+    public WeaponCatalog getCatalog() {
+        return catalog;
+    }
+
     public boolean select(int slot) {
         if (current != null && !current.canSwitchWeapon()) {
             return false;
@@ -73,6 +77,13 @@ public final class WeaponManager {
     }
 
     public void debugFillEnergy() {
-        current.debugFillEnergy();
+        for (Weapon w : catalog.all()) {
+            if (w != null) {
+                w.debugFillEnergy();
+                for (Skill s : w.skills()) {
+                    s.beginCooldown(0);
+                }
+            }
+        }
     }
 }

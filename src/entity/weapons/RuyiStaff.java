@@ -256,7 +256,10 @@ public final class RuyiStaff extends Weapon {
     @Override public List<Skill> skills() { return skills; }
     @Override public double energy() { return energy; }
     @Override public double maxEnergy() { return number("ultimate.energy.max", 100); }
-    @Override public void debugFillEnergy() { energy = maxEnergy(); }
+    @Override public void debugFillEnergy() {
+        energy = maxEnergy();
+        ultPhase = UltPhase.INACTIVE;
+    }
 
     @Override
     public boolean canSwitchWeapon() {

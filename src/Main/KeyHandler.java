@@ -11,6 +11,8 @@ import java.util.Set;
 
 public class KeyHandler implements KeyListener, FocusListener {
     private final Set<Integer> pressedKeys = new HashSet<>();
+    private boolean ctrlDown;
+    private boolean shiftDown;
     private int lastHorizontalPressed;
     private final GameStateManager gameStateManager;
 
@@ -39,7 +41,15 @@ public class KeyHandler implements KeyListener, FocusListener {
     }
 
     public boolean isRunPressed() {
-        return pressedKeys.contains(KeyEvent.VK_SHIFT);
+        return pressedKeys.contains(KeyEvent.VK_SHIFT) || shiftDown;
+    }
+
+    public boolean isCtrlDown() {
+        return ctrlDown || pressedKeys.contains(KeyEvent.VK_CONTROL);
+    }
+
+    public boolean isShiftDown() {
+        return shiftDown || pressedKeys.contains(KeyEvent.VK_SHIFT);
     }
 
     /** -1 cho trái, 1 cho phải; nếu giữ cả hai thì dùng phím nhấn sau. */
@@ -57,6 +67,8 @@ public class KeyHandler implements KeyListener, FocusListener {
 
     @Override
     public void keyPressed(KeyEvent event) {
+        ctrlDown = event.isControlDown() || event.getKeyCode() == KeyEvent.VK_CONTROL;
+        shiftDown = event.isShiftDown() || event.getKeyCode() == KeyEvent.VK_SHIFT;
         boolean firstPress = pressedKeys.add(event.getKeyCode());
         switch (event.getKeyCode()) {
             case KeyEvent.VK_A:
@@ -78,6 +90,8 @@ public class KeyHandler implements KeyListener, FocusListener {
     @Override
     public void keyReleased(KeyEvent event) {
         pressedKeys.remove(event.getKeyCode());
+        ctrlDown = event.isControlDown() && pressedKeys.contains(KeyEvent.VK_CONTROL);
+        shiftDown = event.isShiftDown() && pressedKeys.contains(KeyEvent.VK_SHIFT);
         if (gameStateManager != null) {
             gameStateManager.keyReleased(event.getKeyCode());
         }
@@ -94,6 +108,8 @@ public class KeyHandler implements KeyListener, FocusListener {
     @Override
     public void focusLost(FocusEvent event) {
         pressedKeys.clear();
+        ctrlDown = false;
+        shiftDown = false;
         lastHorizontalPressed = 0;
     }
 }

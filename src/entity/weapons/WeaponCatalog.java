@@ -53,4 +53,5 @@ public final class WeaponCatalog {
 
     public Weapon get(int slot) { return slots.get(slot); }
     public boolean has(int slot) { return slots.containsKey(slot); }
+    public java.util.Collection<Weapon> all() { return slots.values(); }
 }

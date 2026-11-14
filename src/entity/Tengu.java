@@ -961,7 +961,19 @@ public class Tengu extends Monster {
     @Override
     public void takeDamage(int damage) {
 
-        if (damage <= 0 || hp <= 0 || isUntargetable()) {
+        if (damage <= 0 || hp <= 0) {
+            return;
+        }
+
+        // Đòn kết liễu tối thượng / Debug kill phá vỡ mọi trạng thái bất tử
+        if (damage >= 99999) {
+            introDone = true;
+            action = Action.NONE;
+            super.takeDamage(damage);
+            return;
+        }
+
+        if (isUntargetable()) {
             return;
         }
 

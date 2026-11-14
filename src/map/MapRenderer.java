@@ -4,6 +4,7 @@ import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Composite;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
@@ -2088,30 +2089,221 @@ final class MapRenderer {
 
     // ---------------------------------------------------------------- minimap
 
-    void minimap(Graphics2D g2, int x, int y, int w, int h, double px, double py) {
-        double s = Math.min(w / (double) L.W, h / (double) L.H);
-        int ox = x + (int) ((w - L.W * s) / 2), oy = y + (int) ((h - L.H * s) / 2);
-        g2.setColor(new Color(0, 0, 0, 170));
+    /**
+     * Zoom factor for minimap content: 1.0 = fit whole map, >1 = zoom in centred on player.
+     * x3.5 zoom creates an optimal balance between tactical radar and room visibility.
+     */
+    private static final double MINIMAP_ZOOM = 3.5;
+
+    void minimap(Graphics2D g2, int x, int y, int w, int h, double px, double py,
+                 java.util.List<double[]> monsterPositions) {
+        minimap(g2, x, y, w, h, px, py, monsterPositions, null, MINIMAP_ZOOM);
+    }
+
+    void minimap(Graphics2D g2, int x, int y, int w, int h, double px, double py,
+                 java.util.List<double[]> monsterPositions, double zoom) {
+        minimap(g2, x, y, w, h, px, py, monsterPositions, null, zoom);
+    }
+
+    void minimap(Graphics2D g2, int x, int y, int w, int h, double px, double py,
+                 java.util.List<double[]> monsterPositions, java.util.List<double[]> poiPositions, double zoom) {
+        // --- background ---
+        g2.setColor(new Color(0, 0, 0, 180));
         g2.fillRect(x, y, w, h);
+
+        // --- clip drawing to the minimap rectangle so zoomed content never bleeds out ---
+        java.awt.Shape oldClip = g2.getClip();
+        g2.clipRect(x, y, w, h);
+
+        // base scale to fit the whole map, then multiply by zoom factor
+        double baseS = Math.min(w / (double) L.W, h / (double) L.H);
+        double s = baseS * zoom;
+
+        // player position in tile units (px is in map units where 32 units = 1 tile)
+        double ptx = px / 32.0;
+        double pty = py / 32.0;
+
+        // origin: center whole map when zoom <= 1.05, center on player when zoomed in
+        int ox, oy;
+        if (zoom <= 1.05) {
+            ox = x + (int) Math.round((w - L.W * s) / 2.0);
+            oy = y + (int) Math.round((h - L.H * s) / 2.0);
+        } else {
+            ox = x + w / 2 - (int) Math.round(ptx * s);
+            oy = y + h / 2 - (int) Math.round(pty * s);
+        }
+
+        // --- rooms ---
         for (Room r : L.rooms) {
-            if (!r.known && !r.seen && !gm.noFog) {
-                continue;
-            }
+            if (!r.known && !r.seen && !gm.noFog) continue;
             Color c = "boss".equals(r.type) ? new Color(200, 60, 50)
-                    : "lobby".equals(r.type) ? new Color(120, 200, 140) : r.isCleared() ? new Color(110, 110, 130) : new Color(170, 170, 190);
+                    : "lobby".equals(r.type) ? new Color(120, 200, 140)
+                    : r.isCleared() ? new Color(110, 110, 130) : new Color(170, 170, 190);
             g2.setColor(r.seen || gm.noFog ? c : c.darker().darker());
-            g2.fillRect(ox + (int) (r.x0 * s), oy + (int) (r.y0 * s), Math.max(2, (int) (r.w * s)), Math.max(2, (int) (r.h * s)));
+            int rx = ox + (int) Math.round(r.x0 * s);
+            int ry = oy + (int) Math.round(r.y0 * s);
+            int rw = Math.max(2, (int) Math.round(r.w * s));
+            int rh = Math.max(2, (int) Math.round(r.h * s));
+            g2.fillRect(rx, ry, rw, rh);
+
+            // Subtle room outline
+            g2.setColor(new Color(40, 45, 55, 180));
+            g2.drawRect(rx, ry, rw, rh);
         }
-        g2.setColor(new Color(90, 90, 100));
-        for (Level.Corridor c : L.corridors) {
-            if (!c.seen && !L.rooms.get(c.a).seen && !L.rooms.get(c.b).seen && !gm.noFog) {
-                continue;
+
+        // Room text labels when in whole map overview mode
+        if (zoom <= 1.05) {
+            g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
+            for (Room r : L.rooms) {
+                if (!r.seen && !gm.noFog) continue;
+                int rx = ox + (int) Math.round(r.x0 * s);
+                int ry = oy + (int) Math.round(r.y0 * s);
+                int rw = Math.max(2, (int) Math.round(r.w * s));
+                int rh = Math.max(2, (int) Math.round(r.h * s));
+                if ("boss".equals(r.type)) {
+                    g2.setColor(Color.WHITE);
+                    int tw = g2.getFontMetrics().stringWidth("BOSS");
+                    if (rw >= tw + 4) {
+                        g2.drawString("BOSS", rx + (rw - tw) / 2, ry + rh / 2 + 4);
+                    }
+                } else if ("lobby".equals(r.type)) {
+                    g2.setColor(Color.BLACK);
+                    int tw = g2.getFontMetrics().stringWidth("SẢNH");
+                    if (rw >= tw + 4) {
+                        g2.drawString("SẢNH", rx + (rw - tw) / 2, ry + rh / 2 + 4);
+                    }
+                }
             }
-            int[] t0 = c.tiles.get(0), t1 = c.tiles.get(c.tiles.size() - 1);
-            g2.fillRect(ox + (int) (Math.min(t0[0], t1[0]) * s), oy + (int) (Math.min(t0[1], t1[1]) * s),
-                    Math.max(1, (int) ((Math.abs(t1[0] - t0[0]) + 1) * s)), Math.max(1, (int) ((Math.abs(t1[1] - t0[1]) + 1) * s)));
         }
+
+        // --- corridors: draw each tile for crisp turns and paths ---
+        g2.setColor(new Color(90, 90, 105));
+        int tilePx = Math.max(2, (int) Math.ceil(s));
+        for (Level.Corridor c : L.corridors) {
+            if (!c.seen && !L.rooms.get(c.a).seen && !L.rooms.get(c.b).seen && !gm.noFog) continue;
+            for (int[] t : c.tiles) {
+                g2.fillRect(ox + (int) Math.round(t[0] * s), oy + (int) Math.round(t[1] * s), tilePx, tilePx);
+            }
+        }
+
+        // --- monster dots (accurate world->tile coordinate conversion) ---
+        if (monsterPositions != null) {
+            int mapTileSize = gm.getTileSize();
+            for (double[] mp : monsterPositions) {
+                double mx = mp[0], my = mp[1];
+                boolean isBoss = mp.length > 2 && mp[2] > 0.5;
+
+                // Convert world pixels to tile coordinates
+                double mtx = mx / (double) mapTileSize;
+                double mty = my / (double) mapTileSize;
+
+                // Check visibility
+                boolean visible = gm.noFog;
+                if (!visible) {
+                    int tx = (int) Math.floor(mtx);
+                    int ty = (int) Math.floor(mty);
+                    if (tx >= 0 && ty >= 0 && tx < L.W && ty < L.H) {
+                        int o = L.owner[L.idx(tx, ty)];
+                        if (o >= 0 && o < L.rooms.size()) {
+                            visible = L.rooms.get(o).seen;
+                        } else if (o == Level.CORRIDOR) {
+                            int cIdx = L.corrOf[L.idx(tx, ty)];
+                            if (cIdx >= 0 && cIdx < L.corridors.size()) {
+                                visible = L.corridors.get(cIdx).seen;
+                            }
+                        }
+                    }
+                    if (!visible && Math.hypot(mtx - ptx, mty - pty) <= 15) {
+                        visible = true;
+                    }
+                }
+
+                if (visible) {
+                    int dotX = ox + (int) Math.round(mtx * s);
+                    int dotY = oy + (int) Math.round(mty * s);
+
+                    if (isBoss) {
+                        // Boss monster: gold border + crimson center
+                        g2.setColor(new Color(255, 215, 0, 220));
+                        g2.fillOval(dotX - 6, dotY - 6, 12, 12);
+                        g2.setColor(new Color(220, 20, 60));
+                        g2.fillOval(dotX - 4, dotY - 4, 8, 8);
+                        g2.setColor(new Color(255, 240, 160));
+                        g2.fillOval(dotX - 2, dotY - 2, 4, 4);
+                    } else {
+                        // Normal monster: dark red outline + bright red core
+                        g2.setColor(new Color(140, 0, 0, 220));
+                        g2.fillOval(dotX - 4, dotY - 4, 8, 8);
+                        g2.setColor(new Color(255, 45, 45));
+                        g2.fillOval(dotX - 3, dotY - 3, 6, 6);
+                        g2.setColor(new Color(255, 200, 200));
+                        g2.fillOval(dotX - 1, dotY - 1, 2, 2);
+                    }
+                }
+            }
+        }
+
+        // --- POI markers (chests: gold diamond, shrines: cyan diamond) ---
+        if (poiPositions != null && !poiPositions.isEmpty()) {
+            double mapTileSize = gm.getTileSize();
+            for (double[] poi : poiPositions) {
+                if (poi == null || poi.length < 3) continue;
+                double tx = poi[0] / mapTileSize;
+                double ty = poi[1] / mapTileSize;
+                double type = poi[2];
+
+                boolean visible = gm.noFog;
+                if (!visible) {
+                    int itx = (int) Math.floor(tx);
+                    int ity = (int) Math.floor(ty);
+                    if (itx >= 0 && ity >= 0 && itx < L.W && ity < L.H) {
+                        int o = L.owner[L.idx(itx, ity)];
+                        if (o >= 0 && o < L.rooms.size()) {
+                            visible = L.rooms.get(o).seen || L.rooms.get(o).known;
+                        }
+                    }
+                }
+                if (visible) {
+                    int dotX = ox + (int) Math.round(tx * s);
+                    int dotY = oy + (int) Math.round(ty * s);
+                    if (type == 1.0) {
+                        // Chest: Biểu tượng rương báu pixel 16-bit (vàng viền đen)
+                        g2.setColor(new Color(20, 15, 5));
+                        g2.fillRect(dotX - 3, dotY - 3, 7, 6);
+                        g2.setColor(new Color(255, 215, 0));
+                        g2.fillRect(dotX - 2, dotY - 2, 5, 4);
+                        g2.setColor(new Color(110, 60, 10));
+                        g2.fillRect(dotX, dotY - 1, 1, 2);
+                    } else if (type == 2.0) {
+                        // Shrine/Fountain: Biểu tượng sao chữ thập pixel 16-bit ngọc bích
+                        g2.setColor(new Color(10, 25, 25));
+                        g2.fillRect(dotX - 1, dotY - 4, 3, 9);
+                        g2.fillRect(dotX - 4, dotY - 1, 9, 3);
+                        g2.setColor(new Color(60, 240, 210));
+                        g2.fillRect(dotX, dotY - 3, 1, 7);
+                        g2.fillRect(dotX - 3, dotY, 7, 1);
+                        g2.setColor(Color.WHITE);
+                        g2.fillRect(dotX, dotY, 1, 1);
+                    }
+                }
+            }
+        }
+
+        // --- player dot (high contrast) ---
+        int cx = ox + (int) Math.round(ptx * s);
+        int cy = oy + (int) Math.round(pty * s);
+        g2.setColor(new Color(0, 0, 0, 220));
+        g2.fillOval(cx - 5, cy - 5, 10, 10);
         g2.setColor(Color.WHITE);
-        g2.fillRect(ox + (int) (px / 32 * s) - 2, oy + (int) (py / 32 * s) - 2, 4, 4);
+        g2.fillOval(cx - 4, cy - 4, 8, 8);
+        g2.setColor(new Color(60, 210, 255));
+        g2.fillOval(cx - 2, cy - 2, 4, 4);
+
+        // --- restore clip ---
+        g2.setClip(oldClip);
+
+        // --- subtle minimap border ---
+        g2.setColor(new Color(255, 255, 255, 60));
+        g2.drawRect(x, y, w - 1, h - 1);
     }
 }
