@@ -264,6 +264,12 @@ public class Player {
         this.y = y;
     }
 
+    /** Direct teleportation bypassing walking collision resolvers. */
+    public void teleport(double x, double y) {
+        this.x = x;
+        this.y = y;
+    }
+
     public Facing getFacing() {
         return facing;
     }

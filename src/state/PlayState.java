@@ -95,6 +95,10 @@ public class PlayState extends GameState {
             public boolean canStand(double x, double y, double radius) {
                 return gameMap.canStand(x, y, radius);
             }
+            @Override
+            public boolean canDash(double x, double y, double radius) {
+                return gameMap.canDash(x, y, radius);
+            }
             public boolean hitByBullet(double x, double y, int damage) {
                 return gameMap.hitByBullet(x, y, damage);
             }
@@ -825,7 +829,7 @@ public class PlayState extends GameState {
         public void clearInvulnerability(){invulnerableSeconds=0;}
         public void setUntargetable(boolean enabled,double seconds){untargetable=enabled;untargetableSeconds=enabled?Math.max(untargetableSeconds,seconds):0;}
         public void setMovementSpeedMultiplier(double multiplier,double seconds){movementSpeedMultiplier=Math.max(.1,multiplier);movementSpeedSeconds=Math.max(0,seconds);}
-        public void teleport(double x,double y){if(player!=null)player.moveTo(x,y);}
+        public void teleport(double x,double y){if(player!=null)player.teleport(x,y);}
         public void unlockMovement(){lockSeconds=0;}
         public void lockCamera(){lockedCameraX=PlayState.this.cameraX;lockedCameraY=PlayState.this.cameraY;cameraLocked=true;}
         public void focusCameraAt(double worldX,double worldY){lockedCameraX=Math.max(0,Math.min(gameMap.getWidth()-GamePanel.GAME_WIDTH,worldX-GamePanel.GAME_WIDTH/2.0));lockedCameraY=Math.max(0,Math.min(gameMap.getHeight()-GamePanel.GAME_HEIGHT,worldY-GamePanel.GAME_HEIGHT/2.0));cameraLocked=true;}

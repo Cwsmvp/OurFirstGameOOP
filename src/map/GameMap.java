@@ -344,32 +344,236 @@ public final class GameMap {
         return !hits(x / s, y / s, radius / s, true);
     }
 
+    /** True if a dash or fast skill can pass this position (ignoring props; stopped only by walls, closed doors, pits and void). */
+    public boolean canDash(double x, double y, double radius) {
+        return !hits(x / s, y / s, radius / s, false);
+    }
+
     /** True if this tile can be walked on right now (floor and not a closed door). Props are not counted. */
     public boolean isWalkableTile(int col, int row) {
         return !L.blocked(col, row);
     }
 
     /**
-     * Move a round body by (dx, dy) with wall sliding and return the new {x, y}.
-     * Use it for the player and for monsters (pass each one's own radius).
+     * Move a round body by (dx, dy) with wall sliding, corner assist and fine sub-stepping.
+     * Returns the new {x, y}.
      */
     public double[] move(double x, double y, double dx, double dy, double radius) {
+        if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) {
+            return new double[]{x, y};
+        }
         double mx = x / s, my = y / s, mr = radius / s, ddx = dx / s, ddy = dy / s;
-        int n = (int) Math.ceil(Math.max(Math.abs(ddx), Math.abs(ddy)) / 4);
+        double dist = Math.hypot(ddx, ddy);
+        double maxStep = 2.0; // fine step size in map units (~3 game pixels)
+        int n = (int) Math.ceil(dist / maxStep);
         if (n < 1) {
             n = 1;
+        } else if (n > 32) {
+            n = 32;
         }
+        double sx = ddx / n, sy = ddy / n;
         for (int i = 0; i < n; i++) {
-            mx += ddx / n;
-            if (hits(mx, my, mr, true)) {
-                mx -= ddx / n;
+            // Fast path: unobstructed movement
+            if (!hits(mx + sx, my + sy, mr, true)) {
+                mx += sx;
+                my += sy;
+                continue;
             }
-            my += ddy / n;
-            if (hits(mx, my, mr, true)) {
-                my -= ddy / n;
+
+            // Evaluate sliding: X-first vs Y-first
+            double fx1 = sweep(mx, my, sx, 0, mr);
+            double x1 = mx + sx * fx1;
+            double fy1 = sweep(x1, my, 0, sy, mr);
+            double y1 = my + sy * fy1;
+            double d1 = (x1 - mx) * (x1 - mx) + (y1 - my) * (y1 - my);
+
+            double fy2 = sweep(mx, my, 0, sy, mr);
+            double y2 = my + sy * fy2;
+            double fx2 = sweep(mx, y2, sx, 0, mr);
+            double x2 = mx + sx * fx2;
+            double d2 = (x2 - mx) * (x2 - mx) + (y2 - my) * (y2 - my);
+
+            double bestX = (d1 >= d2) ? x1 : x2;
+            double bestY = (d1 >= d2) ? y1 : y2;
+            double bestFracX = (d1 >= d2) ? fx1 : fx2;
+            double bestFracY = (d1 >= d2) ? fy1 : fy2;
+
+            // Corner assist: if moving predominantly on one axis and blocked by a corner,
+            // check if a small perpendicular nudge clears the corner.
+            double maxNudge = mr * 0.75;
+            boolean nudged = false;
+
+            if (Math.abs(sx) > 1e-4 && bestFracX < 0.6 && Math.abs(sy) <= Math.abs(sx) * 0.6) {
+                // Moving horizontally, blocked in X
+                int sign = 0;
+                double nudgeDist = 0;
+                for (double d = 1.0; d <= maxNudge; d += 1.0) {
+                    boolean upClear = !hits(mx, my - d, mr, true) && sweep(mx, my - d, sx, 0, mr) > 0.7;
+                    boolean downClear = !hits(mx, my + d, mr, true) && sweep(mx, my + d, sx, 0, mr) > 0.7;
+                    if (upClear && downClear) {
+                        sign = (sy < -1e-4) ? -1 : (sy > 1e-4 ? 1 : 1);
+                        nudgeDist = d;
+                        break;
+                    } else if (upClear) {
+                        sign = -1;
+                        nudgeDist = d;
+                        break;
+                    } else if (downClear) {
+                        sign = 1;
+                        nudgeDist = d;
+                        break;
+                    }
+                }
+                if (sign != 0) {
+                    double stepNudge = Math.min(Math.abs(sx) * 0.8, nudgeDist) * sign;
+                    if (!hits(mx, my + stepNudge, mr, true)) {
+                        my += stepNudge;
+                        double extraX = sweep(mx, my, sx, 0, mr);
+                        mx += sx * extraX;
+                        nudged = true;
+                    }
+                }
+            } else if (Math.abs(sy) > 1e-4 && bestFracY < 0.6 && Math.abs(sx) <= Math.abs(sy) * 0.6) {
+                // Moving vertically, blocked in Y
+                int sign = 0;
+                double nudgeDist = 0;
+                for (double d = 1.0; d <= maxNudge; d += 1.0) {
+                    boolean leftClear = !hits(mx - d, my, mr, true) && sweep(mx - d, my, 0, sy, mr) > 0.7;
+                    boolean rightClear = !hits(mx + d, my, mr, true) && sweep(mx + d, my, 0, sy, mr) > 0.7;
+                    if (leftClear && rightClear) {
+                        sign = (sx < -1e-4) ? -1 : (sx > 1e-4 ? 1 : 1);
+                        nudgeDist = d;
+                        break;
+                    } else if (leftClear) {
+                        sign = -1;
+                        nudgeDist = d;
+                        break;
+                    } else if (rightClear) {
+                        sign = 1;
+                        nudgeDist = d;
+                        break;
+                    }
+                }
+                if (sign != 0) {
+                    double stepNudge = Math.min(Math.abs(sy) * 0.8, nudgeDist) * sign;
+                    if (!hits(mx + stepNudge, my, mr, true)) {
+                        mx += stepNudge;
+                        double extraY = sweep(mx, my, 0, sy, mr);
+                        my += sy * extraY;
+                        nudged = true;
+                    }
+                }
+            }
+
+            if (!nudged) {
+                // Check tangential deflection for round props or corners if standard sliding made little progress
+                double bestDist = Math.hypot(bestX - mx, bestY - my);
+                if (bestDist < Math.hypot(sx, sy) * 0.3) {
+                    double[] contact = closestObstacle(mx, my, mr);
+                    if (contact != null) {
+                        double nx = mx - contact[0], ny = my - contact[1];
+                        double nLen = Math.hypot(nx, ny);
+                        if (nLen > 1e-4) {
+                            nx /= nLen;
+                            ny /= nLen;
+                            double tx = -ny, ty = nx;
+                            double dot = sx * tx + sy * ty;
+                            double slideX = tx * dot, slideY = ty * dot;
+                            double fTang = sweep(mx, my, slideX, slideY, mr);
+                            double dTang = (slideX * fTang) * (slideX * fTang) + (slideY * fTang) * (slideY * fTang);
+                            if (dTang > Math.max(d1, d2)) {
+                                bestX = mx + slideX * fTang;
+                                bestY = my + slideY * fTang;
+                            }
+                        }
+                    }
+                }
+                mx = bestX;
+                my = bestY;
             }
         }
         return new double[]{mx * s, my * s};
+    }
+
+    private double sweep(double x, double y, double dx, double dy, double r) {
+        if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) {
+            return 0.0;
+        }
+        if (!hits(x + dx, y + dy, r, true)) {
+            return 1.0;
+        }
+        double low = 0.0;
+        double high = 1.0;
+        for (int iter = 0; iter < 5; iter++) {
+            double mid = (low + high) * 0.5;
+            if (!hits(x + dx * mid, y + dy * mid, r, true)) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    }
+
+    private double[] closestObstacle(double x, double y, double r) {
+        double minD2 = Double.POSITIVE_INFINITY;
+        double bestCx = x, bestCy = y;
+        int x0 = (int) Math.floor((x - r) / T), x1 = (int) Math.floor((x + r) / T);
+        int y0 = (int) Math.floor((y - r) / T), y1 = (int) Math.floor((y + r) / T);
+        for (int ty = y0; ty <= y1; ty++) {
+            for (int tx = x0; tx <= x1; tx++) {
+                if (L.blocked(tx, ty)) {
+                    double cx = Util.clamp(x, tx * T, tx * T + T), cy = Util.clamp(y, ty * T, ty * T + T);
+                    double d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                    if (d2 < minD2) {
+                        minD2 = d2;
+                        bestCx = cx;
+                        bestCy = cy;
+                    }
+                }
+            }
+        }
+        List<Prop>[] grid = blockGrid();
+        for (int ty = Math.max(0, y0); ty <= Math.min(L.H - 1, y1); ty++) {
+            for (int tx = Math.max(0, x0); tx <= Math.min(L.W - 1, x1); tx++) {
+                List<Prop> cell = grid[ty * L.W + tx];
+                if (cell == null) {
+                    continue;
+                }
+                for (Prop p : cell) {
+                    double d = Math.hypot(x - p.x, y - p.y);
+                    if (d < 1e-4) {
+                        continue;
+                    }
+                    double cx = p.x + (x - p.x) / d * p.r;
+                    double cy = p.y + (y - p.y) / d * p.r;
+                    double d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                    if (d2 < minD2) {
+                        minD2 = d2;
+                        bestCx = cx;
+                        bestCy = cy;
+                    }
+                }
+            }
+        }
+        for (Level.Tower t : L.towers) {
+            double d = Math.hypot(x - t.x, y - t.y);
+            if (d < 1e-4) {
+                continue;
+            }
+            double cx = t.x + (x - t.x) / d * t.r;
+            double cy = t.y + (y - t.y) / d * t.r;
+            double d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+            if (d2 < minD2) {
+                minD2 = d2;
+                bestCx = cx;
+                bestCy = cy;
+            }
+        }
+        if (minD2 < r * r * 1.5) {
+            return new double[]{bestCx, bestCy};
+        }
+        return null;
     }
 
     /** map units: does a circle here touch a wall, water, closed door or solid prop? (used by the little critters) */
@@ -451,20 +655,7 @@ public final class GameMap {
     public boolean blocksBullet(double x, double y) {
         double mx = x / s, my = y / s;
         int tx = (int) Math.floor(mx / T), ty = (int) Math.floor(my / T);
-        if (bulletWall(tx, ty) || doorStops(mx, my)) {
-            return true;
-        }
-        for (Prop p : L.props) {
-            if (!p.thru && sq(mx - p.x) + sq(my - p.y) < sq(p.r + 3)) {
-                return true;
-            }
-        }
-        for (Level.Tower t : L.towers) {
-            if (sq(mx - t.x) + sq(my - t.y) < sq(t.r + 3)) {
-                return true;
-            }
-        }
-        return false;
+        return bulletWall(tx, ty) || doorStops(mx, my);
     }
 
     /**
@@ -547,10 +738,6 @@ public final class GameMap {
         blowX = dx;
         blowY = dy;
         if (bulletWall(tx, ty)) {
-            if (L.inner(tx, ty)) {
-                R.amb.reefHit(tx, ty, mx, my); // level 2 hedges drop leaves, level 3 reefs let out a critter
-                R.shelves.hit(tx, ty, mx, my, damage); // level 4 bookshelves: some crack and break, some throw books out
-            }
             if (L.tileAt(tx, ty) == Level.WALL && !L.inner(tx, ty)) {
                 WallDeco.Trophy t = R.wd.hit(mx, my); // a trophy on the wall swings, and hangs crooked after 3 hits
                 if (t != null) {
@@ -559,10 +746,7 @@ public final class GameMap {
                 }
             }
             spark(mx, my);
-            snd(!L.inner(tx, ty) ? "hit_wall" : li == 3 ? "hit_wood" : li == 1 ? "hit_leaf" : li == 2 ? "hit_stone" : "hit_stone", mx, my);
-            if (L.inner(tx, ty) && (li == 1 || li == 2)) {
-                snd(li == 1 ? "rustle" : "bubbles", mx, my);
-            }
+            snd("hit_wall", mx, my);
             return true;
         }
         if (doorStops(mx, my)) { // the door between a room and a corridor: nothing is shot through it
@@ -570,6 +754,15 @@ public final class GameMap {
             burst(mx, my, new String[]{Gates.GST[li][0], Gates.GST[li][1]}, 2, 70, .3);
             snd("hit_door", mx, my);
             return true;
+        }
+        if (L.inner(tx, ty)) {
+            R.amb.reefHit(tx, ty, mx, my); // level 2 hedges drop leaves, level 3 reefs let out a critter
+            R.shelves.hit(tx, ty, mx, my, damage); // level 4 bookshelves: some crack and break, some throw books out
+            spark(mx, my);
+            snd(li == 3 ? "hit_wood" : li == 1 ? "hit_leaf" : li == 2 ? "hit_stone" : "hit_stone", mx, my);
+            if (li == 1 || li == 2) {
+                snd(li == 1 ? "rustle" : "bubbles", mx, my);
+            }
         }
         sweep(mx, my, dx, dy);
         for (Prop p : new ArrayList<>(L.props)) {
@@ -590,7 +783,6 @@ public final class GameMap {
                     snd("hit_" + p.d.mat, mx, my);
                 }
                 spark(mx, my);
-                return true;
             }
         }
         for (Level.Tower t : new ArrayList<>(L.towers)) {
@@ -598,13 +790,11 @@ public final class GameMap {
                 damageTower(t, damage);
                 spark(mx, my);
                 snd("hit_stone", mx, my);
-                return true;
             }
         }
         if (R.amb.bullet(mx, my)) { // level 3 crabs flip over (and stop the bullet); level 2 frogs and crocodiles hide
             snd(li == 2 ? "crab" : "frog", mx, my);
             spark(mx, my);
-            return true;
         }
         return false;
     }
@@ -687,7 +877,11 @@ public final class GameMap {
 
     private boolean bulletWall(int tx, int ty) {
         int t = L.tileAt(tx, ty);
-        return t == Level.WALL || t == Level.VOID;
+        if (t == Level.VOID) return true;
+        if (t == Level.WALL) {
+            return !L.inner(tx, ty); // Outer walls stop bullets; mid-room obstacles/inner walls do not
+        }
+        return false;
     }
 
     private static Prop lead(Prop p) {

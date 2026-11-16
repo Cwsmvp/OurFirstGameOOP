@@ -120,14 +120,14 @@ public final class EnemyBulletManager {
             double nextX = x + vx * dt;
             double nextY = y + vy * dt;
 
-            // Kiểm tra va chạm tường bản đồ
-            if (map != null && !map.canStand(nextX, nextY, radius)) {
+            // Kiểm tra va chạm tường bản đồ (đạn xuyên qua vật thể trong phòng, chỉ dừng/nảy ở tường phòng)
+            if (map != null && map.blocksBullet(nextX, nextY)) {
                 if (bounces > 0) {
                     bounces--;
                     // Nảy bật tường: thử đảo trục
-                    if (map.canStand(x, nextY, radius)) {
+                    if (!map.blocksBullet(x, nextY)) {
                         vx = -vx;
-                    } else if (map.canStand(nextX, y, radius)) {
+                    } else if (!map.blocksBullet(nextX, y)) {
                         vy = -vy;
                     } else {
                         vx = -vx;
