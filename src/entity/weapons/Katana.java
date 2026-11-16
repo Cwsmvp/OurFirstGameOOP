@@ -570,12 +570,13 @@ public final class Katana extends Weapon {
             double step = Math.min(n("skill.collisionStep", 4), desiredTravel - dashTravelled);
             double oldX = w.x() + 14, oldY = w.y() + 14;
             double nextX = oldX + dirX * step, nextY = oldY + dirY * step;
-            if (!c.canStand(nextX + 2, nextY + 2, 12)) {
+            if (!c.canDash(nextX + 2, nextY + 2, 12)) {
                 dashStopped = true;
                 addAfterimage(oldX, oldY, dashAngle);
                 break;
             }
             c.control().teleport(nextX - 14, nextY - 14);
+            c.damageTerrain(new CircleHitbox(nextX, nextY, 18), n("skill.damage", 24));
             double movedX = w.x() + 14, movedY = w.y() + 14;
             checkDashHit(oldX, oldY, movedX, movedY, c);
             double moved = Math.hypot(movedX - oldX, movedY - oldY);
@@ -676,6 +677,7 @@ public final class Katana extends Weapon {
         if(dashFinished)return;
         dashFinished=true;
         dashActive=false;
+        ensureClearLanding(w,c);
         keepDashOutsideTarget(w,c);
         double cx=w.x()+14,cy=w.y()+14;
         addAfterimage(cx,cy,dashAngle);
@@ -685,6 +687,19 @@ public final class Katana extends Weapon {
         }else{
             double chargeCd=n("qChargeCooldown",1.0);
             q.beginCooldown(Math.max(0.001,chargeCd-qChargeTimer));
+        }
+    }
+    private void ensureClearLanding(Wielder w,CombatContext c){
+        double px=w.x()+14,py=w.y()+14;
+        if(c.canStand(px+2,py+2,12))return;
+        double dirX=Math.cos(dashAngle),dirY=Math.sin(dashAngle);
+        for(double offset:new double[]{4,8,12,16,20,24,-4,-8,-12,-16,-20,-24}){
+            double testX=px+dirX*offset;
+            double testY=py+dirY*offset;
+            if(c.canStand(testX+2,testY+2,12)){
+                c.control().teleport(testX-14,testY-14);
+                return;
+            }
         }
     }
     private void keepDashOutsideTarget(Wielder w,CombatContext c){CombatTarget target=c.target();if(target==null)return;double cx=w.x()+14,cy=w.y()+14,clearance=target.radius()+n("skill.playerRadius",13)+1,dx=cx-target.x(),dy=cy-target.y();if(dx*dx+dy*dy>=clearance*clearance)return;double dirX=Math.cos(dashAngle),dirY=Math.sin(dashAngle),projection=(target.x()-(dashStartX+14))*dirX+(target.y()-(dashStartY+14))*dirY,travel=n("skill.dashDistance",156),margin=n("skill.worldMargin",14);double[] candidates={projection+clearance,Math.max(0,projection-clearance)};for(double candidate:candidates){if(candidate>travel+clearance)continue;double x=dashStartX+14+dirX*candidate,y=dashStartY+14+dirY*candidate;if(x>=margin&&x<=c.worldWidth()-margin&&y>=margin&&y<=c.worldHeight()-margin&&c.canStand(x+2,y+2,12)){c.control().teleport(x-14,y-14);return;}}}

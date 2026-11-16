@@ -36,6 +36,9 @@ public final class CombatContext {
         boolean canStand(double x, double y, double radius);
         boolean hitByBullet(double x, double y, int damage);
         default void damageArea(Hitbox hitbox, int damage) { }
+        default boolean canDash(double x, double y, double radius) {
+            return canStand(x, y, radius);
+        }
     }
 
     public CombatContext(List<CombatTarget> targets, EffectManager effects, boolean drawHitboxes,
@@ -90,6 +93,10 @@ public final class CombatContext {
     public boolean canStand(double x, double y, double radius) {
         return x >= radius && y >= radius && x <= worldWidth() - radius && y <= worldHeight() - radius
                 && (terrain == null || terrain.canStand(x, y, radius));
+    }
+    public boolean canDash(double x, double y, double radius) {
+        return x >= radius && y >= radius && x <= worldWidth() - radius && y <= worldHeight() - radius
+                && (terrain == null || terrain.canDash(x, y, radius));
     }
     public boolean hitTerrain(double x, double y, double damage) {
         return terrain != null && terrain.hitByBullet(x, y, Math.max(1, (int) Math.round(damage)));
