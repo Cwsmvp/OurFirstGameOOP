@@ -114,7 +114,7 @@ public final class Sword extends Weapon {
     @Override
     public void update(double dt, Wielder wielder, CombatContext context) {
         for (Skill skill : skills) skill.update(dt, wielder, context);
-        energy = Math.min(maxEnergy(), energy + maxEnergy() * number("ultimate.passiveRegenPercentPerSecond", .75) * .01 * dt);
+        energy = Math.min(maxEnergy(), energy + scaleEnergyGain(maxEnergy() * number("ultimate.passiveRegenPercentPerSecond", .75) * .01 * dt));
         basicSlash.setCooldownMultiplier(isFormThree()
                 ? 1 / number("form3.attackSpeedMultiplier", 2.0)
                 : isFormTwo() ? 1 / number("form2.attackSpeedMultiplier", 1.4) : 1);
@@ -224,7 +224,7 @@ public final class Sword extends Weapon {
             slashDirection = aim;
             slashDuration = number("attack.trailSeconds", .22);
             slashTime = slashDuration;
-            energy = Math.min(maxEnergy(), energy + maxEnergy() * number("attack.energyGainPercent", .06));
+            energy = Math.min(maxEnergy(), energy + scaleEnergyGain(maxEnergy() * number("attack.energyGainPercent", .06)));
 
             double damage = number("attack.damage", 15);
             if (beat == 2) damage *= number("attack.comboFinisherMultiplier", 1.45);

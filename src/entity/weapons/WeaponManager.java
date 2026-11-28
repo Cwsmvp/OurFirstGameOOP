@@ -86,4 +86,18 @@ public final class WeaponManager {
             }
         }
     }
+
+    /** Syncs passive item modifiers (cooldown reduction, basic attack speed, ulti charge) across all weapons. */
+    public void applyItemModifiers(double cooldownScale, double basicAttackSpeedMultiplier, double energyGainMultiplier) {
+        for (Weapon w : catalog.all()) {
+            if (w == null) continue;
+            w.setEnergyGainMultiplier(energyGainMultiplier);
+            List<Skill> skills = w.skills();
+            for (int i = 0; i < skills.size(); i++) {
+                Skill s = skills.get(i);
+                s.setItemCooldownScale(cooldownScale);
+                s.setActionSpeedScale(i == 0 ? basicAttackSpeedMultiplier : 1.0);
+            }
+        }
+    }
 }

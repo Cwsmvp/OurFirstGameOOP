@@ -2,15 +2,20 @@ package entity;
 
 import Main.GamePanel;
 import Main.KeyHandler;
+import item.Item;
+import item.ItemInventory;
 
 import javax.imageio.ImageIO;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Stroke;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Random;
 
 public class Player {
 
@@ -31,6 +36,11 @@ public class Player {
 
     private boolean firstShieldActivated = false;
     private BufferedImage shieldImage;
+
+    // ===== Hệ thống vật phẩm từ rương Boss =====
+    private final ItemInventory items = new ItemInventory();
+    private double reviveInvulnSeconds = 0;
+    private boolean revivedNoticePending = false;
 
     // ===== Các thành phần của nhân vật =====
     private final KeyHandler keyHandler;
@@ -156,7 +166,11 @@ public class Player {
     }
 
     public void update(double deltaSeconds, double movementSpeedMultiplier) {
-        simulationTimeMillis += Math.max(0, deltaSeconds) * 1000.0;
+        double dt = Math.max(0, deltaSeconds);
+        simulationTimeMillis += dt * 1000.0;
+        if (reviveInvulnSeconds > 0) {
+            reviveInvulnSeconds = Math.max(0, reviveInvulnSeconds - dt);
+        }
         boolean movementLocked = movementSpeedMultiplier <= 0 || isStunned();
         int horizontal = movementLocked ? 0
                 : (keyHandler.isRightPressed() ? 1 : 0) - (keyHandler.isLeftPressed() ? 1 : 0);
@@ -172,10 +186,11 @@ public class Player {
         moving = nextMoving;
 
         if (moving) {
-            double speed = (keyHandler.isRunPressed() ? RUN_SPEED : WALK_SPEED) * movementSpeedMultiplier;
+            double speed = (keyHandler.isRunPressed() ? RUN_SPEED : WALK_SPEED)
+                    * movementSpeedMultiplier * items.getMoveSpeedMultiplier();
             double length = Math.hypot(horizontal, vertical);
-            moveTo(x + horizontal / length * speed * deltaSeconds * 60.0,
-                    y + vertical / length * speed * deltaSeconds * 60.0);
+            moveTo(x + horizontal / length * speed * dt * 60.0,
+                    y + vertical / length * speed * dt * 60.0);
         }
 
         // Xác định hướng nhìn
@@ -200,17 +215,49 @@ public class Player {
         }
     }
 
+    // ===== Vật phẩm & giới hạn chỉ số =====
+    public ItemInventory getItems() {
+        return items;
+    }
+
+    public int getMaxHp() {
+        return MAX_HP + items.getBonusMaxHp();
+    }
+
+    public int getMaxShield() {
+        return MAX_SHIELD;
+    }
+
+    /** Grants a random Boss-Chest-exclusive item to the player. */
+    public Item grantBossChestItem(Random rng) {
+        Item rolled = items.rollBossChestItem(rng);
+        items.add(rolled);
+        if (rolled == Item.HEART_BOX) {
+            hp = Math.min(getMaxHp(), hp + Item.HEART_BOX_HP_BONUS);
+        }
+        return rolled;
+    }
+
+    public boolean consumeRevivedNotice() {
+        if (!revivedNoticePending) return false;
+        revivedNoticePending = false;
+        return true;
+    }
+
     // ===== Xử lý sát thương =====
     public void setIncomingDamageReduction(double fraction) {
         incomingDamageReduction = Math.max(0, Math.min(1, fraction));
     }
 
     public void takeDamage(int damage) {
-        if (damage <= 0 || hp <= 0) {
+        if (damage <= 0 || hp <= 0 || reviveInvulnSeconds > 0) {
             return;
         }
 
-        damage = (int) Math.ceil(damage * (1 - incomingDamageReduction));
+        damage = (int) Math.ceil(damage * (1 - incomingDamageReduction) * items.getIncomingDamageMultiplier());
+        if (damage <= 0) return;
+
+        damage = Math.max(0, damage - items.getFlatDamageReduction());
         if (damage <= 0) return;
 
         // Khiên hấp thụ sát thương trước
@@ -221,12 +268,21 @@ public class Player {
         int remainingDamage = damage - absorbedDamage;
         hp = Math.max(0, hp - remainingDamage);
 
+        // Hồi sinh 1 lần nếu có Giáp hồi sinh (biến mất sau khi dùng)
+        if (hp <= 0 && items.consume(Item.REVIVE_ARMOR)) {
+            hp = getMaxHp();
+            shield = getMaxShield();
+            reviveInvulnSeconds = 2.5;
+            revivedNoticePending = true;
+            return;
+        }
+
         // Bổ sung khiên một lần khi HP xuống dưới 50%
-        if (hp > 0 && hp < MAX_HP / 2
+        if (hp > 0 && hp < getMaxHp() / 2
                 && !firstShieldActivated) {
 
             firstShieldActivated = true;
-            shield = MAX_SHIELD;
+            shield = getMaxShield();
 
             System.out.println("Khiên đã kích hoạt!");
         }
@@ -345,6 +401,18 @@ public class Player {
                 drawSize,
                 drawSize
             );
+        }
+
+        // 3. Hiệu ứng hào quang bất tử sau khi hồi sinh
+        if (reviveInvulnSeconds > 0) {
+            int auraR = drawSize / 2 + 4;
+            Color oldColor = graphics.getColor();
+            Stroke oldStroke = graphics.getStroke();
+            graphics.setColor(new Color(255, 225, 90, 175));
+            graphics.setStroke(new BasicStroke(2.2f));
+            graphics.drawOval(centerX - auraR, centerY - auraR, auraR * 2, auraR * 2);
+            graphics.setStroke(oldStroke);
+            graphics.setColor(oldColor);
         }
 
     }

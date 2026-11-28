@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Consumer;
 
 import entity.Monster;
 import entity.Player;
@@ -18,6 +19,7 @@ import entity.combat.EffectManager;
 import entity.skill.Skill;
 import entity.weapons.Weapon;
 import entity.weapons.WeaponManager;
+import item.Item;
 
 /**
  * Quản lý toàn bộ hệ thống tương tác bản đồ với người chơi (Soul Knight style):
@@ -677,8 +679,13 @@ public final class MapInteractionManager {
     private double berserkTimer = 0.0;
     private double floorStepTimer = 0.0;
     private int currentLevel = 0;
+    private Consumer<Item> bossItemListener;
 
     public MapInteractionManager() {
+    }
+
+    public void setBossItemListener(Consumer<Item> listener) {
+        this.bossItemListener = listener;
     }
 
     public double getSpeedMultiplier() {
@@ -749,14 +756,14 @@ public final class MapInteractionManager {
     private void collectDrop(LootDrop drop, Player player, WeaponManager wm, EffectManager effects, List<Monster> monsters) {
         switch (drop.type) {
             case HEART -> {
-                player.hp = Math.min(Player.MAX_HP, player.hp + 25);
+                player.hp = Math.min(player.getMaxHp(), player.hp + 25);
                 addFloatingText(drop.x, drop.y - 12, "+25 HP", drop.type.primary);
                 if (effects != null) {
                     effects.burstPalette(drop.x, drop.y, 14, drop.type.primary, drop.type.highlight, Color.WHITE);
                 }
             }
             case SHIELD -> {
-                player.shield = Math.min(Player.MAX_SHIELD, player.shield + 20);
+                player.shield = Math.min(player.getMaxShield(), player.shield + 20);
                 addFloatingText(drop.x, drop.y - 12, "+20 Giáp", drop.type.primary);
                 if (effects != null) {
                     effects.burstPalette(drop.x, drop.y, 14, drop.type.primary, drop.type.highlight, Color.WHITE);
@@ -833,9 +840,19 @@ public final class MapInteractionManager {
         for (Chest chest : chests) {
             if (!chest.opened && Math.hypot(px - chest.x, py - chest.y) <= 65.0) {
                 chest.opened = true;
-                addFloatingText(chest.x, chest.y - 25,
-                        chest.isBossChest ? "Rương Boss Mở Ra! Báu Vật Tràn Ngập!" : "Mở Bảo Rương Thành Công!",
-                        new Color(255, 215, 0));
+                if (chest.isBossChest && player != null) {
+                    Item reward = player.grantBossChestItem(RND);
+                    addFloatingText(chest.x, chest.y - 28,
+                            "Nhận được vật phẩm " + reward.displayName(),
+                            reward.glowColor());
+                    if (bossItemListener != null) {
+                        bossItemListener.accept(reward);
+                    }
+                } else {
+                    addFloatingText(chest.x, chest.y - 25,
+                            "Mở Bảo Rương Thành Công!",
+                            new Color(255, 215, 0));
+                }
 
                 if (effects != null) {
                     effects.burstPalette(chest.x, chest.y, 32,
@@ -858,8 +875,8 @@ public final class MapInteractionManager {
             if (!shrine.used && Math.hypot(px - shrine.x, py - shrine.y) <= 70.0) {
                 shrine.used = true;
                 if (shrine.type == ShrineType.HEALING_FOUNTAIN) {
-                    player.hp = Player.MAX_HP;
-                    player.shield = Player.MAX_SHIELD;
+                    player.hp = player.getMaxHp();
+                    player.shield = player.getMaxShield();
                     addFloatingText(shrine.x, shrine.y - 30, "Suối Thần: Đã hồi phục toàn bộ HP & Giáp!", shrine.type.themeColor);
                     if (effects != null) {
                         effects.burstPalette(shrine.x, shrine.y, 40,

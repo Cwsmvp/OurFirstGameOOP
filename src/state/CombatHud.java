@@ -4,6 +4,9 @@ import Main.GamePanel;
 import entity.Player;
 import entity.skill.Skill;
 import entity.weapons.Weapon;
+import item.Item;
+import item.ItemBadgeRenderer;
+import item.ItemInventory;
 
 import javax.imageio.ImageIO;
 import java.awt.AlphaComposite;
@@ -17,6 +20,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 /** Sprite-backed skill hub and player status bars. */
 final class CombatHud {
@@ -55,19 +59,75 @@ final class CombatHud {
         int energyY = 48;
         int hubY = screenHeight - hubHeight - 8;
         drawPlayerBars(g, weapon, player, 8, energyY);
+        drawBossItems(g, player, 8, energyY + 28);
         drawSkillHub(g, weapon, 8, hubY, hubWidth);
         drawControlsHint(g, screenWidth);
+    }
+
+    private void drawBossItems(Graphics2D g, Player player, int x, int y) {
+        if (player == null) return;
+        ItemInventory inv = player.getItems();
+        Map<Item, Integer> entries = inv.entries();
+        if (entries.isEmpty()) return;
+
+        Font oldFont = g.getFont();
+        Color oldColor = g.getColor();
+        Font labelFont = new Font(Font.SANS_SERIF, Font.BOLD, 10);
+        Font countFont = new Font(Font.SANS_SERIF, Font.BOLD, 9);
+
+        int slotSize = 26;
+        int gap = 4;
+        int paddingX = 6;
+        int labelW = 36;
+        int panelW = paddingX * 2 + labelW + entries.size() * slotSize + Math.max(0, entries.size() - 1) * gap;
+        int panelH = slotSize + 8;
+
+        g.setColor(new Color(14, 12, 18, 190));
+        g.fillRoundRect(x, y, panelW, panelH, 8, 8);
+        g.setColor(new Color(220, 175, 75, 190));
+        g.drawRoundRect(x, y, panelW, panelH, 8, 8);
+
+        g.setFont(labelFont);
+        g.setColor(GOLD);
+        g.drawString("ITEM", x + paddingX, y + panelH / 2 + 4);
+
+        int ix = x + paddingX + labelW;
+        int iy = y + 4;
+        for (Map.Entry<Item, Integer> entry : entries.entrySet()) {
+            Item item = entry.getKey();
+            int count = entry.getValue();
+            g.setColor(new Color(26, 22, 32, 220));
+            g.fillRoundRect(ix, iy, slotSize, slotSize, 6, 6);
+            g.setColor(item.primaryColor());
+            g.drawRoundRect(ix, iy, slotSize, slotSize, 6, 6);
+
+            ItemBadgeRenderer.drawIcon(g, item, ix + slotSize / 2, iy + slotSize / 2, 16);
+
+            if (count > 1) {
+                g.setFont(countFont);
+                String tag = "x" + count;
+                g.setColor(SHADOW);
+                g.drawString(tag, ix + slotSize - 12, iy + slotSize - 2);
+                g.setColor(WHITE);
+                g.drawString(tag, ix + slotSize - 13, iy + slotSize - 3);
+            }
+            ix += slotSize + gap;
+        }
+
+        g.setFont(oldFont);
+        g.setColor(oldColor);
     }
 
     private void drawPlayerBars(Graphics2D g, Weapon weapon, Player player, int hpY, int energyY) {
         int x = 8;
         int hpWidth = 300;
         int hpHeight = 36;
-        double hpFraction = player == null ? 0 : clamp(player.hp / (double) Player.MAX_HP);
+        int maxHp = player == null ? Player.MAX_HP : player.getMaxHp();
+        double hpFraction = player == null ? 0 : clamp(player.hp / (double) maxHp);
         drawBar(g, LONG_BACKGROUND, LONG_FILL, LONG_FRAME, x, hpY, hpWidth, hpHeight, hpFraction);
 
-        String health = player == null ? "HP 0 / " + Player.MAX_HP
-                : "HP  " + player.hp + " / " + Player.MAX_HP;
+        String health = player == null ? "HP 0 / " + maxHp
+                : "HP  " + player.hp + " / " + maxHp;
         if (player != null && player.shield > 0) health += "   +" + player.shield;
         drawCenteredText(g, health, x + hpWidth / 2, hpY + 23, BAR_FONT, WHITE);
 

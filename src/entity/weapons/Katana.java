@@ -244,7 +244,7 @@ public final class Katana extends Weapon {
         if(sheathFlashTime>0)sheathFlashTime=Math.max(0,sheathFlashTime-dt);
 
         int maxQCharges=(int)n("qMaxCharges",3);
-        double chargeCd=n("qChargeCooldown",1.0);
+        double chargeCd=n("qChargeCooldown",1.0)*q.itemCooldownScale();
         if(qCharges<maxQCharges){
             qChargeTimer+=dt;
             if(qChargeTimer>=chargeCd){
@@ -263,7 +263,7 @@ public final class Katana extends Weapon {
                     q.beginCooldown(0);
                 }
             }else{
-                q.beginCooldown(Math.max(0.001,chargeCd-qChargeTimer));
+                q.beginCooldown(Math.max(0.001,(chargeCd-qChargeTimer)/Math.max(0.1,q.itemCooldownScale())));
             }
         }
 
@@ -378,7 +378,7 @@ public final class Katana extends Weapon {
         }
 
         if(attackAnimationActive){
-            attackAnimationTime+=dt;
+            attackAnimationTime+=dt*combo.actionSpeedScale();
             double w1=n("combo.rhythm1.windup",.08),a1=n("combo.rhythm1.active",.10),r1=n("combo.rhythm1.recovery",.08);
             double w2=n("combo.rhythm2.windup",.04),a2=n("combo.rhythm2.active",.12),r2=n("combo.rhythm2.recovery",.10);
             double s3=n("combo.rhythm3.sheathe",.28),r3=n("combo.rhythm3.recovery",.16);
@@ -601,7 +601,7 @@ public final class Katana extends Weapon {
                 dashHitTargets.add(target);
                 c.hitSakura(target,new DamageInfo(n("qPassDamage",n("skill.damage",24)),name()+" · Quick Draw",DamageInfo.DamageType.PHYSICAL));
                 registerKatanaHit(target,c);
-                energy=Math.min(maxEnergy(),energy+maxEnergy()*n("attack.energyGainPercent",.05));
+                energy=Math.min(maxEnergy(),energy+scaleEnergyGain(maxEnergy()*n("attack.energyGainPercent",.05)));
                 c.burstPalette(target.x(),target.y(),12,new Color(255,91,136),new Color(255,205,154),new Color(255,248,222));
                 c.hitStop(n("skill.hitStop",.05));
             }
@@ -634,7 +634,7 @@ public final class Katana extends Weapon {
                 qSpinHitTargets.add(target);
                 c.hitSakura(target,new DamageInfo(n("qSpinDamage",30.0),name()+" · Whirlwind",DamageInfo.DamageType.PHYSICAL));
                 registerKatanaHit(target,c);
-                energy=Math.min(maxEnergy(),energy+maxEnergy()*n("attack.energyGainPercent",.05));
+                energy=Math.min(maxEnergy(),energy+scaleEnergyGain(maxEnergy()*n("attack.energyGainPercent",.05)));
                 c.burstPalette(target.x(),target.y(),12,new Color(255,120,160),Color.WHITE,new Color(255,200,220));
                 c.shakeScreen(0.08,0.08);
             }
@@ -1241,7 +1241,7 @@ public final class Katana extends Weapon {
                 strikeSheath(w,c,pivotX,pivotY,angle,baseRadius);
             }
         }
-        energy=Math.min(maxEnergy(),energy+maxEnergy()*n("attack.energyGainPercent",.05));
+        energy=Math.min(maxEnergy(),energy+scaleEnergyGain(maxEnergy()*n("attack.energyGainPercent",.05)));
     }
     private void strikeSheath(Wielder w,CombatContext c,double pivotX,double pivotY,double angle,double baseRadius){
         sheathFlashTime=n("combo.sheathFlashDuration",0.18);

@@ -46,7 +46,7 @@ public final class Brush extends Weapon {
     @Override public void update(double dt,Wielder w,CombatContext c){
         visualTime+=dt;swipeRemaining=Math.max(0,swipeRemaining-dt);
         for(Skill skill:skills)skill.update(dt,w,c);
-        energy=Math.min(maxEnergy(),energy+maxEnergy()*n("ultimate.passiveRegenPercentPerSecond",.5)*.01*dt);
+        energy=Math.min(maxEnergy(),energy+scaleEnergyGain(maxEnergy()*n("ultimate.passiveRegenPercentPerSecond",.5)*.01*dt));
         for(int i=bolts.size()-1;i>=0;i--){InkBolt bolt=bolts.get(i);bolt.update(dt,c);if(!bolt.active)bolts.remove(i);}
         for(int i=qInkParticles.size()-1;i>=0;i--){InkParticle particle=qInkParticles.get(i);particle.update(dt,c);if(!particle.active)qInkParticles.remove(i);}
     }
@@ -90,7 +90,7 @@ public final class Brush extends Weapon {
 
     private final class InkStroke extends Skill{
         InkStroke(){super("Mực loang",n("attack.windup",.08),n("attack.active",.05),n("attack.recovery",.14),n("attack.cooldown",.55),0);}
-        @Override protected void onActiveStart(Wielder w,CombatContext c){energy=Math.min(maxEnergy(),energy+maxEnergy()*n("attack.energyGainPercent",.06));shoot(w,c,n("attack.damage",14));}
+        @Override protected void onActiveStart(Wielder w,CombatContext c){energy=Math.min(maxEnergy(),energy+scaleEnergyGain(maxEnergy()*n("attack.energyGainPercent",.06)));shoot(w,c,n("attack.damage",14));}
     }
     private final class SyllableWard extends Skill{
         private double burnTimer;

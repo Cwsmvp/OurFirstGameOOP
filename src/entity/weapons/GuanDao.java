@@ -74,8 +74,8 @@ public final class GuanDao extends Weapon {
             context.control().unlockMovement();
             ultimateMovementLocked = false;
         }
-        energy = Math.min(maxEnergy(), energy + maxEnergy() * number("ultimate.passiveRegenPercentPerSecond", .75) * .01 * dt);
-        if (attack.phase() == Skill.Phase.ACTIVE) attackElapsed = Math.min(number("attack.duration", .58), attackElapsed + dt);
+        energy = Math.min(maxEnergy(), energy + scaleEnergyGain(maxEnergy() * number("ultimate.passiveRegenPercentPerSecond", .75) * .01 * dt));
+        if (attack.phase() == Skill.Phase.ACTIVE) attackElapsed = Math.min(number("attack.duration", .58), attackElapsed + dt * attack.actionSpeedScale());
         if (ultimate.phase() == Skill.Phase.ACTIVE) ultimateElapsed = Math.min(number("ultimate.duration", 1.4), ultimateElapsed + dt);
         for (int i = visuals.size() - 1; i >= 0; i--) { VisualEffect fx = visuals.get(i); fx.life -= dt; if (fx.life <= 0) visuals.remove(i); }
     }
@@ -176,7 +176,7 @@ public final class GuanDao extends Weapon {
         HeavySweep() { super("Thanh long quét", number("attack.windup", .12), number("attack.duration", .58), number("attack.recovery", .20), number("attack.cooldown", .72) * 2, 0); }
         @Override protected void onActiveStart(Wielder w, CombatContext c) {
             attackElapsed = 0; attackAngle = aimAngle(w);
-            energy = Math.min(maxEnergy(), energy + maxEnergy() * number("attack.energyGainPercent", .06));
+            energy = Math.min(maxEnergy(), energy + scaleEnergyGain(maxEnergy() * number("attack.energyGainPercent", .06)));
             damageFan(w, c, number("attack.damage", 36), number("attack.range", 145), attackAngle, name());
             int hitboxDiameter=(int)(number("attack.range",145)*2);
             visuals.add(new VisualEffect(w.x()+14,w.y()+14,attackAngle,1,hitboxDiameter,hitboxDiameter,.22));
