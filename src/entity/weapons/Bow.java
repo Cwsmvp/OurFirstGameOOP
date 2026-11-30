@@ -31,7 +31,7 @@ public final class Bow extends Weapon {
     @Override public double energy(){return energy;}
     @Override public double maxEnergy(){return number("ultimate.energy.max",100);}
     @Override public void debugFillEnergy(){energy=maxEnergy();}
-    public void addEnergy(double amount){energy=Math.min(maxEnergy(),energy+Math.max(0,amount));}
+    public void addEnergy(double amount){energy=Math.min(maxEnergy(),energy+scaleEnergyGain(amount));}
     @Override public boolean cast(int slot,Wielder wielder){if(slot<0||slot>=skills.size())return false;Skill skill=skills.get(slot);if(!skill.ready()||energy<skill.energyCost())return false;energy-=skill.energyCost();return skill.activate();}
     @Override public void update(double dt,Wielder wielder,CombatContext context){for(Skill skill:skills)skill.update(dt,wielder,context);addEnergy(maxEnergy()*number("ultimate.passiveRegenPercentPerSecond",.75)*.01*dt);for(int i=projectiles.size()-1;i>=0;i--){Projectile p=projectiles.get(i);p.update(dt,context);if(!p.isActive())projectiles.remove(i);}}
     @Override public void draw(Graphics2D g,Wielder wielder,CombatContext context){

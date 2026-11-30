@@ -14,6 +14,7 @@ import entity.combat.StatusEffect;
 import entity.combat.Wielder;
 import entity.combat.EnemyBulletManager;
 import entity.weapons.WeaponManager;
+import item.ItemInventory;
 
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -82,6 +83,10 @@ public class PlayState extends GameState {
         gameMap = gsm.gp.getGameMap();
         combatControl.player = gsm.gp.getPlayer();
         connectMap();
+        mapInteraction.setBossItemListener(item -> {
+            mapMessage = "Nhận được vật phẩm " + item.displayName() + " — " + item.description();
+            messageSeconds = 4.5;
+        });
         mapInteraction.onLevelChange(gameMap.getLevel(), gameMap);
         preloadLevelMonsters();
         updateCamera();
@@ -353,6 +358,13 @@ public class PlayState extends GameState {
         else shakeStrength = 0;
         shakePhase += simulationDelta;
         if (player != null && player.hp > 0) {
+            ItemInventory items = player.getItems();
+            context.setDamageMultiplier(items.getDamageDealtMultiplier());
+            weaponManager.applyItemModifiers(
+                    items.getCooldownScale(),
+                    items.getBasicAttackSpeedMultiplier(),
+                    items.getUltiChargeMultiplier()
+            );
             if (mapInteraction.isBerserkActive()) {
                 player.setIncomingDamageReduction(0.50);
             } else {
@@ -379,7 +391,17 @@ public class PlayState extends GameState {
         updateCamera();
         context.update(simulationDelta);
         effects.update(simulationDelta);
-        if (player.hp <= 0) {
+        if (player != null && player.consumeRevivedNotice()) {
+            double px = player.getX() + GamePanel.TILE_SIZE / 2.0;
+            double py = player.getY() + GamePanel.TILE_SIZE / 2.0;
+            effects.burstPalette(px, py, 42,
+                    new Color(255, 225, 80), new Color(255, 250, 185), Color.WHITE);
+            mapInteraction.addFloatingText(px, py - 28,
+                    "Giáp hồi sinh đã kích hoạt!", new Color(255, 225, 80));
+            mapMessage = "Giáp hồi sinh đã kích hoạt! (Vật phẩm đã biến mất)";
+            messageSeconds = 3.5;
+        }
+        if (player != null && player.hp <= 0) {
             gsm.changeState(new DeathState(gsm, this));
         }
     }
@@ -732,8 +754,8 @@ public class PlayState extends GameState {
             weaponManager.debugFillEnergy();
             Player player = gsm.gp.getPlayer();
             if (player != null) {
-                player.hp = Player.MAX_HP;
-                player.shield = Player.MAX_SHIELD;
+                player.hp = player.getMaxHp();
+                player.shield = player.getMaxShield();
             }
             mapMessage = "F4: Đã hồi đầy Năng lượng Ulti, Kỹ năng, HP và Giáp!";
             messageSeconds = 2.5;

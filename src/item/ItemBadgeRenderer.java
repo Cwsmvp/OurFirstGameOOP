@@ -1,0 +1,146 @@
+package item;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Polygon;
+import java.awt.RenderingHints;
+import java.awt.Stroke;
+
+/**
+ * Renders distinct mini icons for each Boss-Chest-exclusive Item in the HUD.
+ */
+public final class ItemBadgeRenderer {
+
+    private ItemBadgeRenderer() {}
+
+    public static void drawIcon(Graphics2D g, Item item, int cx, int cy, int size) {
+        if (item == null) return;
+        RenderingHints oldHints = g.getRenderingHints();
+        Stroke oldStroke = g.getStroke();
+        Color oldColor = g.getColor();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int r = Math.max(4, size / 2);
+            Color primary = item.primaryColor();
+            Color glow = item.glowColor();
+
+            switch (item) {
+                case REVIVE_ARMOR -> {
+                    // Golden winged chestplate / cross emblem
+                    Polygon body = new Polygon(
+                            new int[]{cx - r + 1, cx - r / 2, cx, cx + r / 2, cx + r - 1, cx + r - 2, cx, cx - r + 2},
+                            new int[]{cy - r + 2, cy - r + 1, cy - r + 3, cy - r + 1, cy - r + 2, cy + r - 2, cy + r, cy + r - 2},
+                            8
+                    );
+                    g.setColor(primary);
+                    g.fillPolygon(body);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.5f));
+                    g.drawLine(cx, cy - r / 2, cx, cy + r / 2);
+                    g.drawLine(cx - r / 2, cy, cx + r / 2, cy);
+                }
+                case HEART_BOX -> {
+                    // Box + Heart inside
+                    g.setColor(new Color(145, 45, 65));
+                    g.fillRoundRect(cx - r, cy - r + 1, size, size - 2, 4, 4);
+                    g.setColor(glow);
+                    g.drawRoundRect(cx - r, cy - r + 1, size, size - 2, 4, 4);
+                    g.setColor(primary);
+                    int hs = Math.max(3, r / 2);
+                    g.fillOval(cx - hs - 1, cy - hs + 1, hs + 1, hs + 1);
+                    g.fillOval(cx, cy - hs + 1, hs + 1, hs + 1);
+                    Polygon tip = new Polygon(
+                            new int[]{cx - hs - 1, cx + hs + 1, cx},
+                            new int[]{cy, cy, cy + hs + 2},
+                            3
+                    );
+                    g.fillPolygon(tip);
+                }
+                case HARD_ARMOR -> {
+                    // Heavy steel shield with rivets
+                    Polygon shield = new Polygon(
+                            new int[]{cx - r + 1, cx + r - 1, cx + r - 1, cx, cx - r + 1},
+                            new int[]{cy - r + 1, cy - r + 1, cy + 1, cy + r, cy + 1},
+                            5
+                    );
+                    g.setColor(primary);
+                    g.fillPolygon(shield);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.4f));
+                    g.drawPolygon(shield);
+                    g.drawLine(cx, cy - r + 3, cx, cy + r - 2);
+                }
+                case HOURGLASS -> {
+                    // Hourglass triangles
+                    Polygon top = new Polygon(
+                            new int[]{cx - r + 2, cx + r - 2, cx},
+                            new int[]{cy - r + 2, cy - r + 2, cy},
+                            3
+                    );
+                    Polygon bot = new Polygon(
+                            new int[]{cx, cx - r + 2, cx + r - 2},
+                            new int[]{cy, cy + r - 2, cy + r - 2},
+                            3
+                    );
+                    g.setColor(primary);
+                    g.fillPolygon(bot);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.4f));
+                    g.drawPolygon(top);
+                    g.drawPolygon(bot);
+                    g.drawLine(cx - r + 1, cy - r + 1, cx + r - 1, cy - r + 1);
+                    g.drawLine(cx - r + 1, cy + r - 1, cx + r - 1, cy + r - 1);
+                }
+                case GLOVES -> {
+                    // Gauntlet fist
+                    g.setColor(primary);
+                    g.fillRoundRect(cx - r + 2, cy - r + 3, size - 4, size - 6, 4, 4);
+                    g.setColor(glow);
+                    g.fillRect(cx - r + 3, cy + r - 4, size - 6, 3);
+                    g.drawRoundRect(cx - r + 2, cy - r + 3, size - 4, size - 6, 4, 4);
+                }
+                case WIND_BOOTS -> {
+                    // Winged boot
+                    Polygon boot = new Polygon(
+                            new int[]{cx - r + 3, cx, cx, cx + r - 1, cx + r - 1, cx - r + 3},
+                            new int[]{cy - r + 2, cy - r + 2, cy + 2, cy + 2, cy + r - 2, cy + r - 2},
+                            6
+                    );
+                    g.setColor(primary);
+                    g.fillPolygon(boot);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.4f));
+                    g.drawLine(cx - r, cy - 2, cx - 1, cy - 4);
+                    g.drawLine(cx - r, cy + 1, cx - 1, cy - 1);
+                }
+                case BERSERKER_HELM -> {
+                    // Horned berserker helm
+                    g.setColor(primary);
+                    g.fillArc(cx - r + 2, cy - r + 3, size - 4, size - 3, 0, 180);
+                    g.fillRect(cx - r + 3, cy, size - 6, r - 1);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.6f));
+                    g.drawLine(cx - r + 2, cy - 1, cx - r, cy - r + 1);
+                    g.drawLine(cx + r - 2, cy - 1, cx + r, cy - r + 1);
+                }
+                case BATTERY -> {
+                    // Electric battery cell
+                    int bw = Math.max(6, size - 6);
+                    int bh = Math.max(8, size - 4);
+                    g.setColor(new Color(45, 55, 45));
+                    g.fillRoundRect(cx - bw / 2, cy - bh / 2 + 2, bw, bh - 2, 3, 3);
+                    g.setColor(primary);
+                    g.fillRect(cx - bw / 2 + 2, cy - bh / 2 + 5, bw - 4, bh - 7);
+                    g.setColor(glow);
+                    g.fillRect(cx - 2, cy - bh / 2, 4, 2);
+                    g.drawRoundRect(cx - bw / 2, cy - bh / 2 + 2, bw, bh - 2, 3, 3);
+                }
+            }
+        } finally {
+            g.setRenderingHints(oldHints);
+            g.setStroke(oldStroke);
+            g.setColor(oldColor);
+        }
+    }
+}

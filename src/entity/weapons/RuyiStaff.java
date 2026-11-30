@@ -271,7 +271,7 @@ public final class RuyiStaff extends Weapon {
     public void onDamageDealt(double amount) {
         // Nạp năng lượng khi gây sát thương
         if (amount > 0 && energy < maxEnergy()) {
-            energy = Math.min(maxEnergy(), energy + amount * 0.15);
+            energy = Math.min(maxEnergy(), energy + scaleEnergyGain(amount * 0.15));
         }
     }
 
@@ -318,7 +318,7 @@ public final class RuyiStaff extends Weapon {
         for (Skill skill : skills) skill.update(dt, wielder, context);
 
         // Nạp năng lượng thụ động
-        energy = Math.min(maxEnergy(), energy + maxEnergy() * number("ultimate.passiveRegenPercentPerSecond", 0.75) * 0.01 * dt);
+        energy = Math.min(maxEnergy(), energy + scaleEnergyGain(maxEnergy() * number("ultimate.passiveRegenPercentPerSecond", 0.75) * 0.01 * dt));
 
         // Cập nhật hiệu ứng môi trường & knockup
         updateKnockups(dt);
@@ -343,7 +343,7 @@ public final class RuyiStaff extends Weapon {
         }
 
         // Cập nhật Đánh thường (Basic Spin)
-        double maxRps = number("spinRevsPerSecond", 2.7);
+        double maxRps = number("spinRevsPerSecond", 2.7) * skills.get(0).actionSpeedScale();
         double maxSpeed = maxRps * 2.0 * Math.PI;
 
         if (basicAttackHeld) {
@@ -393,7 +393,7 @@ public final class RuyiStaff extends Weapon {
             if (currentHitbox.intersects(candidate.x(), candidate.y(), candidate.radius())) {
                 hitThisHalf.add(candidate);
                 context.hitGolden(candidate, new DamageInfo(damage, name(), DamageInfo.DamageType.PHYSICAL));
-                energy = Math.min(maxEnergy(), energy + maxEnergy() * energyGain);
+                energy = Math.min(maxEnergy(), energy + scaleEnergyGain(maxEnergy() * energyGain));
                 context.burstPalette(candidate.x(), candidate.y(), 4, COLOR_GOLD, COLOR_ORANGE, COLOR_YELLOW);
             }
         }

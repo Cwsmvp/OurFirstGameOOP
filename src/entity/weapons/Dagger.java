@@ -48,7 +48,7 @@ public final class Dagger extends Weapon {
     @Override public double maxEnergy(){return number("ultimate.energy.max",100);}
     @Override public void debugFillEnergy(){energy=maxEnergy();}
     @Override public boolean cast(int slot,Wielder wielder){if(slot<0||slot>=skills.size())return false;Skill skill=skills.get(slot);if(!skill.ready()||energy<skill.energyCost())return false;energy-=skill.energyCost();return skill.activate();}
-    @Override public void update(double dt,Wielder wielder,CombatContext context){for(Skill skill:skills)skill.update(dt,wielder,context);energy=Math.min(maxEnergy(),energy+maxEnergy()*number("ultimate.passiveRegenPercentPerSecond",.75)*.01*dt);slashTime=Math.max(0,slashTime-dt);for(int i=slashEffects.size()-1;i>=0;i--){SlashFx effect=slashEffects.get(i);effect.life-=dt;if(effect.life<=0)slashEffects.remove(i);}}
+    @Override public void update(double dt,Wielder wielder,CombatContext context){for(Skill skill:skills)skill.update(dt,wielder,context);energy=Math.min(maxEnergy(),energy+scaleEnergyGain(maxEnergy()*number("ultimate.passiveRegenPercentPerSecond",.75)*.01*dt));slashTime=Math.max(0,slashTime-dt);for(int i=slashEffects.size()-1;i>=0;i--){SlashFx effect=slashEffects.get(i);effect.life-=dt;if(effect.life<=0)slashEffects.remove(i);}}
     @Override public void onPause(Wielder wielder,CombatContext context){
         Skill.Phase phase=shadowDance.phase();
         if(phase!=Skill.Phase.READY&&phase!=Skill.Phase.COOLDOWN){
@@ -79,7 +79,7 @@ public final class Dagger extends Weapon {
 
     private final class QuickSlash extends Skill{
         QuickSlash(){super("Chém nhanh",number("attack.windup",.025),number("attack.active",.07),number("attack.recovery",.065),number("attack.cooldown",.12),0);}
-        @Override protected void onActiveStart(Wielder w,CombatContext c){cancelCloak(w,c);alternateHand=!alternateHand;slashTime=number("attack.animationSeconds",.16);energy=Math.min(maxEnergy(),energy+maxEnergy()*number("attack.energyGainPercent",.06));double a=angle(w),damage=number("attack.damage",8);boolean critical=nextAttackCritical;if(critical){damage*=number("skill.criticalMultiplier",2);nextAttackCritical=false;}SectorHitbox hitbox=new SectorHitbox(w.x()+14,w.y()+14,number("attack.range",46),a,Math.toRadians(number("attack.arcDegrees",60)));c.hit(hitbox,new DamageInfo(damage,name()+(critical?" CRIT":""),DamageInfo.DamageType.PHYSICAL));c.burstPalette(w.x()+14+Math.cos(a)*36,w.y()+14+Math.sin(a)*36,critical?16:11,new Color(245,99,255),new Color(125,85,255),new Color(110,255,228),new Color(255,171,117),Color.WHITE);}
+        @Override protected void onActiveStart(Wielder w,CombatContext c){cancelCloak(w,c);alternateHand=!alternateHand;slashTime=number("attack.animationSeconds",.16);energy=Math.min(maxEnergy(),energy+scaleEnergyGain(maxEnergy()*number("attack.energyGainPercent",.06)));double a=angle(w),damage=number("attack.damage",8);boolean critical=nextAttackCritical;if(critical){damage*=number("skill.criticalMultiplier",2);nextAttackCritical=false;}SectorHitbox hitbox=new SectorHitbox(w.x()+14,w.y()+14,number("attack.range",46),a,Math.toRadians(number("attack.arcDegrees",60)));c.hit(hitbox,new DamageInfo(damage,name()+(critical?" CRIT":""),DamageInfo.DamageType.PHYSICAL));c.burstPalette(w.x()+14+Math.cos(a)*36,w.y()+14+Math.sin(a)*36,critical?16:11,new Color(245,99,255),new Color(125,85,255),new Color(110,255,228),new Color(255,171,117),Color.WHITE);}
     }
     private final class Cloak extends Skill{
         private double particleTimer; private int particleIndex;

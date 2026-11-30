@@ -8,6 +8,8 @@ import java.util.List;
 
 /** Independent combat actor. It receives a read-only view of its wielder. */
 public abstract class Weapon {
+    protected double energyGainMultiplier = 1.0;
+
     public abstract String name();
     public abstract List<Skill> skills();
     public abstract void update(double dt, Wielder wielder, CombatContext context);
@@ -24,4 +26,6 @@ public abstract class Weapon {
     public void onDamageDealt(double amount) { }
     public void setBasicAttackHeld(boolean held) { }
     public boolean canSwitchWeapon() { return true; }
+    public void setEnergyGainMultiplier(double multiplier) { energyGainMultiplier = Math.max(0.1, multiplier); }
+    protected final double scaleEnergyGain(double amount) { return Math.max(0, amount) * energyGainMultiplier; }
 }

@@ -20,6 +20,7 @@ public final class CombatContext {
     private final DoubleConsumer hitStop;
     private final BiConsumer<Double, Double> slowMotion;
     private double cameraX, cameraY;
+    private double damageMultiplier = 1.0;
     private Terrain terrain;
     private final List<ExtraEntity> extraEntities = new ArrayList<>();
 
@@ -83,6 +84,8 @@ public final class CombatContext {
     }
 
     public void setCamera(double x, double y) { cameraX = x; cameraY = y; }
+    public void setDamageMultiplier(double multiplier) { damageMultiplier = Math.max(0.1, multiplier); }
+    public double damageMultiplier() { return damageMultiplier; }
     public double worldX(double screenX) { return screenX + cameraX; }
     public double worldY(double screenY) { return screenY + cameraY; }
     public double cameraX() { return cameraX; }
@@ -129,13 +132,14 @@ public final class CombatContext {
 
     private void hit(CombatTarget target, DamageInfo info, int hitStyle) {
         if (target == null || !target.isAlive() || info.amount() <= 0) return;
-        target.takeDamage(info.amount());
+        double dealt = info.amount() * damageMultiplier;
+        target.takeDamage(dealt);
         if (hitStyle == 2) effects.sakuraHitSprite(target.x(), target.y(), target.radius());
         else effects.hitSprite(target.x(), target.y(), target.radius(), hitStyle == 1);
-        effects.damageNumber(target, target.x(), target.y() - target.radius(), info.amount());
+        effects.damageNumber(target, target.x(), target.y() - target.radius(), dealt);
         effects.burstPalette(target.x(), target.y(), 5,
                 new Color(255, 235, 180), new Color(255, 128, 90), Color.WHITE);
-        damageListener.accept(info.amount());
+        damageListener.accept(dealt);
     }
 
     /** Each target inside the hitbox is damaged once by this hit. */
@@ -146,7 +150,7 @@ public final class CombatContext {
     private void hit(Hitbox hitbox, DamageInfo info, int hitStyle) {
         if (drawHitboxes) recentHitboxes.add(new DebugHitbox(hitbox));
         if (terrain != null && info.amount() > 0) {
-            terrain.damageArea(hitbox, Math.max(1, (int) Math.round(info.amount())));
+            terrain.damageArea(hitbox, Math.max(1, (int) Math.round(info.amount() * damageMultiplier)));
         }
         for (CombatTarget candidate : targets) {
             if (candidate != null && candidate.isAlive()
