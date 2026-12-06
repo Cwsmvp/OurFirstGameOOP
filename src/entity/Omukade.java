@@ -840,7 +840,7 @@ public class Omukade extends Monster {
         }
 
         if (action == Action.UNDERGROUND) {
-            drawWarning(g2, now);
+            drawUnscaled(g2, gg -> drawWarning(gg, now));   // vong bao nam o toa do the gioi
         }
     }
 }

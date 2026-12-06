@@ -151,7 +151,12 @@ public class GamePanel extends JPanel {
     }
 
     public void drawMonsterHealthBars(Graphics2D g2) {
-        for (Monster monster : monsters) monster.drawHealthBarOverlay(g2);
+        drawMonsterHealthBars(g2, 1.0);
+    }
+
+    // visualScale: he so phong to luc ve quai, de thanh mau nam tren dau quai da phong to
+    public void drawMonsterHealthBars(Graphics2D g2, double visualScale) {
+        for (Monster monster : monsters) monster.drawHealthBarOverlay(g2, visualScale);
     }
 
     // Dùng chung va chạm map cho tuần tra, truy đuổi và đẩy lùi quái.

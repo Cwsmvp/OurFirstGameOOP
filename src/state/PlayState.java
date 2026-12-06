@@ -37,7 +37,11 @@ import map.Room;
 
 public class PlayState extends GameState {
     private static final int ULTIMATE_KEY=KeyEvent.VK_R;
-    private static final double MONSTER_VISUAL_SCALE = 1.10;
+    /** Muc zoom mac dinh cua camera (< 1.0 = zoom out rong hon). */
+    private static final double BASE_CAMERA_ZOOM = 0.85;
+    /** He so phong to them cho moi quai (1.5 = to hon 1.5 lan so voi truoc). */
+    private static final double MONSTER_SIZE_BOOST = 1.5;
+    private static final double MONSTER_VISUAL_SCALE = 1.10 * MONSTER_SIZE_BOOST;
     private static final Comparator<Monster> MONSTER_DRAW_ORDER =
             Comparator.comparingInt((Monster monster) -> monster.y + GamePanel.TILE_SIZE);
     private static final Comparator<CombatContext.ExtraEntity> EXTRA_ENTITY_DRAW_ORDER =
@@ -53,10 +57,14 @@ public class PlayState extends GameState {
     private final GameMap gameMap;
     private final MapInteractionManager mapInteraction = new MapInteractionManager();
     private final Map<Room, List<Monster>> roomMonsters = new HashMap<>();
+    /** Dot quai hien tai cua tung phong thuong (0 = dot 1, 1 = dot 2). */
+    private final Map<Room, Integer> roomWave = new HashMap<>();
+    /** Da goi quai phu o moc 75% / 50% / 25% mau boss chua. */
+    private final boolean[] bossAddDone = new boolean[MonsterCatalog.BOSS_ADD_THRESHOLDS.length];
     private final Map<Room, List<Monster>> preloadedMonsters = new HashMap<>();
     private final Map<Monster, MapStatus> mapMonsterStatuses = new HashMap<>();
     private double cameraX, cameraY;
-    private double cameraZoom=1,cameraZoomStart=1,cameraZoomTarget=1,cameraZoomElapsed,cameraZoomDuration;
+    private double cameraZoom=BASE_CAMERA_ZOOM,cameraZoomStart=BASE_CAMERA_ZOOM,cameraZoomTarget=BASE_CAMERA_ZOOM,cameraZoomElapsed,cameraZoomDuration;
     private double mapSlowSeconds, mapStunSeconds, poisonSeconds, poisonTick;
     private String mapMessage = "";
     private double messageSeconds;
@@ -145,7 +153,7 @@ public class PlayState extends GameState {
             }
         });
         gameMap.setHooks(new MapHooks() {
-            @Override public void onRoomEnter(Room room) { spawnRoomMonsters(room); }
+            @Override public void onRoomEnter(Room room) { roomWave.remove(room); spawnRoomMonsters(room); }
             @Override public void onRoomCleared(Room room) {
                 if (tutorialMode) {
                     if (room.getId() == 1) {
@@ -218,6 +226,7 @@ public class PlayState extends GameState {
                 goldDroppedMonsters.clear();
                 gsm.gp.getMonsters().clear();
                 roomMonsters.clear();
+                roomWave.clear();
                 combatTargets.clear();
                 context.setTarget(null);
                 mapSlowSeconds = mapStunSeconds = poisonSeconds = poisonTick = 0;
@@ -254,58 +263,40 @@ public class PlayState extends GameState {
      */
     private void preloadLevelMonsters() {
         preloadedMonsters.clear();
-        int level = gameMap.getLevel();
         List<Room> rooms = gameMap.getRooms();
         if (rooms == null) return;
         for (Room room : rooms) {
             if (!room.isCombatRoom()) continue;
-            int baseCount = switch (room.getType()) {
-                case "large" -> 3;
-                case "medium" -> 2;
-                default -> 1;
-            };
-            int count = room.isBoss()
-                    ? 1
-                    : baseCount + level / 2;
-            List<Monster> list = new ArrayList<>();
-            int index = 0;
-            for (double[] point : gameMap.getSpawnPoints(room, count)) {
-                boolean mainBoss = room.isBoss() && index == 0;
-                Monster monster = MonsterCatalog.createEncounter(level, mainBoss, room.getPhase(), gsm.gp,
-                        gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
-                        (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
-                if (room.isBoss() && !mainBoss) monster.increaseMaxHealth(1.25);
-                list.add(monster);
-                index++;
-            }
-            preloadedMonsters.put(room, list);
+            preloadedMonsters.put(room, buildRoomMonsters(room, 0));
         }
     }
 
-    private void spawnRoomMonsters(Room room) {
-        List<Monster> spawned = preloadedMonsters.remove(room);
-        if (spawned == null || spawned.isEmpty()) {
-            int level = gameMap.getLevel();
-            int baseCount = switch (room.getType()) {
-                case "large" -> 3;
-                case "medium" -> 2;
-                default -> 1;
-            };
-            int count = room.isBoss()
-                    ? 1
-                    : baseCount + level / 2;
-            spawned = new ArrayList<>();
-            int index = 0;
-            for (double[] point : gameMap.getSpawnPoints(room, count)) {
-                boolean mainBoss = room.isBoss() && index == 0;
-                Monster monster = MonsterCatalog.createEncounter(level, mainBoss, room.getPhase(), gsm.gp,
-                        gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
-                        (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
-                if (room.isBoss() && !mainBoss) monster.increaseMaxHealth(1.25);
-                spawned.add(monster);
-                index++;
-            }
+    /** Tao quai cho 1 dot cua phong. Phong boss luon chi co 1 boss (quai phu goi them theo moc mau). */
+    private List<Monster> buildRoomMonsters(Room room, int wave) {
+        int level = gameMap.getLevel();
+        int count = room.isBoss() ? 1 : MonsterCatalog.monsterCount(room.getType(), wave);
+        List<Monster> list = new ArrayList<>();
+        int index = 0;
+        for (double[] point : gameMap.getSpawnPoints(room, count)) {
+            boolean mainBoss = room.isBoss() && index == 0;
+            boolean big = !room.isBoss() && MonsterCatalog.rollBig(wave);
+            Monster monster = MonsterCatalog.createEncounter(level, mainBoss, room.getPhase(), big, gsm.gp,
+                    gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                    (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+            if (room.isBoss() && !mainBoss) monster.increaseMaxHealth(1.25);
+            list.add(monster);
+            index++;
         }
+        return list;
+    }
+
+    private void spawnRoomMonsters(Room room) {
+        int wave = roomWave.getOrDefault(room, 0);
+        List<Monster> spawned = wave == 0 ? preloadedMonsters.remove(room) : null;
+        if (spawned == null || spawned.isEmpty()) {
+            spawned = buildRoomMonsters(room, wave);
+        }
+        if (room.isBoss()) java.util.Arrays.fill(bossAddDone, false);
         Player player = gsm.gp.getPlayer();
         Weapon currentWeapon = weaponManager.current();
         if (player != null && !room.isBoss()) {
@@ -340,12 +331,68 @@ public class PlayState extends GameState {
         if (room == null) return;
         List<Monster> occupants = roomMonsters.get(room);
         if (occupants == null) return;
+        if (room.isBoss()) updateBossAdds(room, occupants);
         for (Monster monster : occupants) {
             if (monster.isAlive()) return;
         }
+        if (!tutorialMode && !room.isBoss()) {
+            int wave = roomWave.getOrDefault(room, 0);
+            if (wave + 1 < MonsterCatalog.WAVES) {   // con dot tiep theo
+                roomWave.put(room, wave + 1);
+                spawnRoomMonsters(room);
+                return;
+            }
+        }
         gameMap.clearRoom();
-        if (room.isCleared()) roomMonsters.remove(room);
-        else spawnRoomMonsters(room); // The final boss has three phases.
+        if (room.isCleared()) {
+            roomMonsters.remove(room);
+            roomWave.remove(room);
+        } else {
+            spawnRoomMonsters(room); // Boss man 5 co nhieu phase (GameMap.FINAL_BOSS_PHASES).
+        }
+    }
+
+    /** Man 5: Valentine duoi 50% mau thi trieu hoi 4 boss Man 1..4 (chi so giam 50%). Man 1..4: goi quai phu. */
+    private void updateBossAdds(Room room, List<Monster> occupants) {
+        Monster boss = null;
+        for (Monster monster : occupants) {
+            if (monster.isEncounterBoss() && monster.isAlive()) { boss = monster; break; }
+        }
+        if (boss == null) return;
+        double ratio = boss.getHpPercentage() / 100.0;
+        Player player = gsm.gp.getPlayer();
+        if (gameMap.getLevel() == 4) {
+            if (bossAddDone[0] || ratio > MonsterCatalog.FINAL_BOSS_SUMMON_THRESHOLD) return;
+            bossAddDone[0] = true;
+            List<double[]> points = gameMap.getSpawnPoints(room, MonsterCatalog.SUMMONED_BOSS_COUNT);
+            for (int i = 0; i < points.size(); i++) {
+                double[] point = points.get(i);
+                Monster summoned = MonsterCatalog.createSummonedBoss(i, gsm.gp,
+                        player, (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                        (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+                summoned.alertPlayer();
+                occupants.add(summoned);
+                gsm.gp.getMonsters().add(summoned);
+            }
+            return;
+        }
+        for (int k = 0; k < MonsterCatalog.BOSS_ADD_THRESHOLDS.length; k++) {
+            if (bossAddDone[k] || ratio > MonsterCatalog.BOSS_ADD_THRESHOLDS[k]) continue;
+            bossAddDone[k] = true;
+            int small = MonsterCatalog.bossAddSmallCount();
+            int total = small + MonsterCatalog.bossAddBigCount();
+            List<double[]> points = gameMap.getSpawnPoints(room, total);
+            for (int i = 0; i < points.size(); i++) {
+                boolean big = i >= small;                       // nho truoc, to sau
+                double[] point = points.get(i);
+                Monster add = MonsterCatalog.createEncounter(gameMap.getLevel(), false, 0, big, gsm.gp,
+                        player, (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                        (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+                add.alertPlayer();
+                occupants.add(add);
+                gsm.gp.getMonsters().add(add);
+            }
+        }
     }
 
     private void debugKillRoomMonsters() {
@@ -470,7 +517,7 @@ public class PlayState extends GameState {
         if (combatControl.cameraLocked()) {
             cameraX = combatControl.lockedCameraX;
             cameraY = combatControl.lockedCameraY;
-            context.setCamera(cameraX, cameraY);
+            context.setCamera(cameraX, cameraY, cameraZoom, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
             return;
         }
         Player player = gsm.gp.getPlayer();
@@ -480,7 +527,7 @@ public class PlayState extends GameState {
         cameraY = Math.max(0, Math.min(gameMap.getHeight() - GamePanel.GAME_HEIGHT,
                 player.getY() + GamePanel.TILE_SIZE / 2.0 - GamePanel.GAME_HEIGHT / 2.0))
                 + gameMap.getShakeY();
-        context.setCamera(cameraX, cameraY);
+        context.setCamera(cameraX, cameraY, cameraZoom, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
     }
 
     @Override
@@ -602,7 +649,17 @@ public class PlayState extends GameState {
                     world.translate(Math.sin(shakePhase * 43) * shakeStrength * fade,
                             Math.cos(shakePhase * 37) * shakeStrength * fade);
                 }
-                gameMap.draw(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
+                int mapViewW = cameraZoom < 1.0
+                        ? (int) Math.ceil(GamePanel.GAME_WIDTH / cameraZoom) + 4
+                        : GamePanel.GAME_WIDTH;
+                int mapViewH = cameraZoom < 1.0
+                        ? (int) Math.ceil(GamePanel.GAME_HEIGHT / cameraZoom) + 4
+                        : GamePanel.GAME_HEIGHT;
+                double mapOffsetX = (GamePanel.GAME_WIDTH - mapViewW) / 2.0;
+                double mapOffsetY = (GamePanel.GAME_HEIGHT - mapViewH) / 2.0;
+                world.translate(mapOffsetX, mapOffsetY);
+                gameMap.draw(world, cameraX + mapOffsetX, cameraY + mapOffsetY, mapViewW, mapViewH);
+                world.translate(-mapOffsetX, -mapOffsetY);
                 world.translate(-cameraX, -cameraY);
 
                 // 2. GROUND_FX: ground shadows, telegraphs and weapon ground effects.
@@ -676,12 +733,12 @@ public class PlayState extends GameState {
                 drawMapMonsterStatuses(g2);
 
                 // 5. OVERLAY: map canopy/roof layer (currently map darkness and fog).
-                world.translate(cameraX, cameraY);
-                gameMap.drawOverlay(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
-                world.translate(-cameraX, -cameraY);
+                world.translate(cameraX + mapOffsetX, cameraY + mapOffsetY);
+                gameMap.drawOverlay(world, cameraX + mapOffsetX, cameraY + mapOffsetY, mapViewW, mapViewH);
+                world.translate(-(cameraX + mapOffsetX), -(cameraY + mapOffsetY));
 
                 // 6. WORLD_UI: monster health bars and floating damage numbers.
-                gsm.gp.drawMonsterHealthBars(world);
+                gsm.gp.drawMonsterHealthBars(world, MONSTER_VISUAL_SCALE);
                 effects.drawWorldUi(world);
             } finally {
                 world.dispose();
@@ -978,6 +1035,13 @@ public class PlayState extends GameState {
             messageSeconds = 2.5;
         } else if(k==KeyEvent.VK_F5){
             debugKillRoomMonsters();
+        } else if(k==KeyEvent.VK_F6){
+            Player p = gsm.gp.getPlayer();
+            if (p != null) {
+                p.setInvincible(!p.isInvincible());
+                mapMessage = "F6: Bất tử " + (p.isInvincible() ? "BẬT" : "TẮT");
+                messageSeconds = 2.5;
+            }
         } else if(k>=KeyEvent.VK_1&&k<=KeyEvent.VK_3){
             if (weaponManager.selectEquipped(k-KeyEvent.VK_0)) {
                 syncWeaponAndItemSynergies(gsm.gp.getPlayer());
@@ -1055,6 +1119,7 @@ public class PlayState extends GameState {
             double scale = MONSTER_VISUAL_SCALE * (monster.isEncounterBoss() ? 1.20 : 1.0);
             g.scale(scale, scale);
             g.translate(-anchorX, -anchorY);
+            monster.setVisualScale(scale);   // hitbox phong theo hinh
             monster.draw(g);
             monster.drawBulletHellTelegraph(g);
         } finally {
@@ -1084,7 +1149,7 @@ public class PlayState extends GameState {
         public void unlockMovement(){lockSeconds=0;}
         public void lockCamera(){lockedCameraX=PlayState.this.cameraX;lockedCameraY=PlayState.this.cameraY;cameraLocked=true;}
         public void focusCameraAt(double worldX,double worldY){lockedCameraX=Math.max(0,Math.min(gameMap.getWidth()-GamePanel.GAME_WIDTH,worldX-GamePanel.GAME_WIDTH/2.0));lockedCameraY=Math.max(0,Math.min(gameMap.getHeight()-GamePanel.GAME_HEIGHT,worldY-GamePanel.GAME_HEIGHT/2.0));cameraLocked=true;}
-        public void setCameraZoom(double zoom,double seconds){cameraZoomStart=PlayState.this.cameraZoom;cameraZoomTarget=Math.max(.7,Math.min(1.35,zoom));cameraZoomElapsed=0;cameraZoomDuration=Math.max(0,seconds);if(cameraZoomDuration==0)PlayState.this.cameraZoom=cameraZoomTarget;}
+        public void setCameraZoom(double zoom,double seconds){cameraZoomStart=PlayState.this.cameraZoom;cameraZoomTarget=Math.max(.55,Math.min(1.35,BASE_CAMERA_ZOOM*zoom));cameraZoomElapsed=0;cameraZoomDuration=Math.max(0,seconds);if(cameraZoomDuration==0)PlayState.this.cameraZoom=cameraZoomTarget;}
         public void flashScreen(double seconds,double opacity){flashDuration=Math.max(.001,seconds);flashRemaining=flashDuration;flashOpacity=Math.max(0,Math.min(1,opacity));}
         public void unlockCamera(){cameraLocked=false;}
         boolean cameraLocked(){return cameraLocked;}

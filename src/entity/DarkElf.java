@@ -803,7 +803,8 @@ public class DarkElf extends Monster {
         }
 
         if (state != MonsterState.DEAD) {
-            drawProjectiles(g2, now);
+            // Dan va vu no nam o toa do the gioi, khong bi phong theo quai
+            drawUnscaled(g2, gg -> drawProjectiles(gg, now));
         }
 
         if (oldHint != null) {

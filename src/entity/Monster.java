@@ -11,6 +11,7 @@ import entity.combat.CombatTarget;
 import entity.combat.EnemyBulletManager;
 import entity.combat.StatusEffect;
 import entity.combat.StatusEffectManager;
+import map.GameMap;
 
 public class Monster implements CombatTarget {
 
@@ -114,6 +115,68 @@ public class Monster implements CombatTarget {
     // Dịch tâm vòng tròn trúng đòn theo chiều dọc (pixel). Âm = lên trên.
     // Do fitCombatHitboxToSprite() đặt để vòng tròn nằm giữa model.
     private double combatOffsetY = 0;
+    private double fittedSpriteTop = Double.NaN;
+
+    // He so phong to luc ve (PlayState dat moi khi ve quai). Hitbox trung don duoc nhan theo he so nay
+    // quanh chan quai, nen hinh to bao nhieu thi vung nhan sat thuong to bay nhieu.
+    private double visualScale = 1.0;
+
+    public final void setVisualScale(double scale) {
+        visualScale = Math.max(0.1, scale);
+    }
+
+    public final double getVisualScale() {
+        return visualScale;
+    }
+
+    /**
+     * Ve mot hieu ung dang toa do THE GIOI (vd: cong spell tai cho player) ben trong monster.draw().
+     * PlayState phong quai quanh chan, nen moi thu ve trong draw() deu bi phong theo va lech vi tri.
+     * Ham nay huy phep phong do, de hieu ung nam dung toa do da cho.
+     */
+    /**
+     * Ve mot sprite quai nam o cho KHAC (xac, bong mo...) quanh chan cua no (feetX, feetY, toa do the gioi).
+     * Sprite van duoc phong visualScale nhu quai, nhung quanh chan CUA NO chu khong quanh chan quai hien tai.
+     */
+    protected final void drawScaledAt(Graphics2D g2, double feetX, double feetY,
+                                      java.util.function.Consumer<Graphics2D> painter) {
+        if (visualScale == 1.0) {
+            painter.accept(g2);
+            return;
+        }
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            double ax = x + GamePanel.TILE_SIZE / 2.0;
+            double ay = y + GamePanel.TILE_SIZE;
+            g.translate(ax, ay);
+            g.scale(1.0 / visualScale, 1.0 / visualScale);
+            g.translate(-ax, -ay);
+            g.translate(feetX, feetY);
+            g.scale(visualScale, visualScale);
+            g.translate(-feetX, -feetY);
+            painter.accept(g);
+        } finally {
+            g.dispose();
+        }
+    }
+
+    protected final void drawUnscaled(Graphics2D g2, java.util.function.Consumer<Graphics2D> painter) {
+        if (visualScale == 1.0) {
+            painter.accept(g2);
+            return;
+        }
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            double ax = x + GamePanel.TILE_SIZE / 2.0;
+            double ay = y + GamePanel.TILE_SIZE;
+            g.translate(ax, ay);
+            g.scale(1.0 / visualScale, 1.0 / visualScale);
+            g.translate(-ax, -ay);
+            painter.accept(g);
+        } finally {
+            g.dispose();
+        }
+    }
 
     // =====================================
     // 3. HIỆU ỨNG KHI CHẾT
@@ -175,6 +238,61 @@ public class Monster implements CombatTarget {
     protected int solidOffsetY = GamePanel.TILE_SIZE / 2;
     protected int solidWidth = GamePanel.TILE_SIZE - 16;
     protected int solidHeight = GamePanel.TILE_SIZE / 2 - 2;
+
+    // =====================================
+    // 4E. NÉ VẬT CẢN (THÙNG, CHUM, CỘT...)
+    // =====================================
+
+    // Phần lẻ pixel dồn lại giữa các frame (tránh làm tròn mất chuyển động nhỏ)
+    private double moveRemX, moveRemY;
+
+    // Đang đi vòng tới thời điểm này (ms đồng hồ game)
+    private long detourUntil = 0;
+
+    // Góc lệch (radian) đang dùng để đi vòng
+    private double detourOffset = 0;
+
+    // Ưu tiên vòng về bên nào: +1 hoặc -1
+    private int detourSide = 1;
+
+    // Các góc lệch thử theo thứ tự (độ). 0 = đi thẳng tới Player
+    private static final double[] STEER_DEGREES = {0, 45, -45, 90, -90};
+
+    // =====================================
+    // 4F. TÌM ĐƯỜNG A*
+    // =====================================
+
+    // Dùng chung một bộ tìm đường cho mọi quái (game chạy một luồng)
+    private static final MonsterPathfinder PATHFINDER = new MonsterPathfinder();
+
+    // Đường đang đi: danh sách điểm (tâm vòng chân, pixel). null = không có.
+    private double[][] path;
+    private int pathIndex;
+
+    // Điểm đích lúc tìm đường (để biết Player đã đi xa chưa mà tìm lại)
+    private double pathGoalX, pathGoalY;
+
+    // Lần sau được phép tìm đường lại (ms đồng hồ game)
+    private long nextPathTime = 0;
+
+    // Kiểm tra "đường thẳng tới Player có thông không" theo chu kỳ cho nhẹ
+    private long nextLineCheck = 0;
+    private boolean lineClear = true;
+
+    // Player đi xa điểm đích cũ quá mức này thì tìm lại (pixel)
+    private static final double REPATH_DISTANCE = 40;
+
+    // Bộ gỡ kẹt: quái đang đuổi mà đứng yên quá lâu
+    private int stuckRefX, stuckRefY;
+    private long stuckSince = -1;
+    private long lastWatchTime = 0;
+    private static final long STUCK_TIME_MS = 1200;
+    private static final int STUCK_ESCAPE_RADIUS = 96;
+
+    // Chu kỳ tìm lại đường khi đang đi (ms) và khi không tìm ra đường (ms)
+    private static final long REPATH_INTERVAL_MS = 600;
+    private static final long NO_PATH_RETRY_MS = 900;
+    private static final long LINE_CHECK_INTERVAL_MS = 150;
 
     // =====================================
     // 5. CONSTRUCTOR
@@ -263,6 +381,10 @@ public class Monster implements CombatTarget {
     }
 
     protected void updateBehavior() {
+
+        // Spawn đè lên thùng / tường thì tự đẩy ra chỗ trống
+        unstickIfEmbedded();
+
         // Player đã chết thì quái thôi đuổi, quay lại đứng nghỉ / tuần tra
         if (isPlayerDead()
                 && (state == MonsterState.CHASE || state == MonsterState.ATTACK)) {
@@ -290,6 +412,7 @@ public class Monster implements CombatTarget {
 
             case CHASE:
                 chasePlayer();
+                watchStuck();
                 updateBulletHell(FRAME_MS / 1000.0);
                 break;
 
@@ -369,6 +492,7 @@ public class Monster implements CombatTarget {
 
         state = MonsterState.IDLE;
         speed = baseSpeed;
+        clearPath();
 
         long range = Math.max(0, idleMaxTime - idleMinTime);
         idleEndTime = now() + idleMinTime + (long) (Math.random() * range);
@@ -436,22 +560,32 @@ public class Monster implements CombatTarget {
     // =====================================
 
     // Điểm pixel (px, py) có phải tường không (hỏi GamePanel).
-    // Quái bay muốn xuyên tường thì ghi đè trả về false.
+    // Giữ lại để tương thích; isBlocked() không còn dùng hàm này.
     protected boolean isSolidAt(int px, int py) {
         return gp.isSolidAt(px, py);
     }
-    // Hitbox của quái nếu đặt tại (nx, ny) có chạm tường không (kiểm tra 4 góc)
+
+    // Bán kính vòng chân của quái. Nhỏ để lọt khe giữa hai thùng.
+    // Quái to / nhỏ hơn bình thường thì ghi đè trong class con.
+    protected double feetRadius() {
+        return Math.max(2, Math.min(solidWidth, solidHeight) / 2.0);
+    }
+
+    // Vòng tròn tâm (cx, cy) bán kính r có chạm tường / thùng / cột không.
+    // Dùng CÙNG hàm va chạm với Player (GameMap.canStand) nên thùng tròn
+    // được tính đúng. Quái bay xuyên tường ghi đè hàm này trả về false.
+    protected boolean isSolidCircle(double cx, double cy, double r) {
+        GameMap map = gp.getGameMap();
+        return map != null && !map.canStand(cx, cy, r);
+    }
+
+    // Hitbox của quái nếu đặt tại (nx, ny) có chạm vật cản không
     protected boolean isBlocked(int nx, int ny) {
 
-        int left = nx + solidOffsetX;
-        int right = left + solidWidth;
-        int top = ny + solidOffsetY;
-        int bottom = top + solidHeight;
+        double cx = nx + solidOffsetX + solidWidth / 2.0;
+        double cy = ny + solidOffsetY + solidHeight / 2.0;
 
-        return isSolidAt(left, top)
-                || isSolidAt(right, top)
-                || isSolidAt(left, bottom)
-                || isSolidAt(right, bottom);
+        return isSolidCircle(cx, cy, feetRadius());
     }
 
     // Di chuyển có kiểm tra tường. Tách riêng trục X và Y, đi từng pixel
@@ -487,6 +621,318 @@ public class Monster implements CombatTarget {
         tryMove(dx, dy);
     }
 
+    // Nếu quái đang nằm trong vật cản (spawn đè lên thùng...), đẩy ra chỗ trống gần nhất
+    private void unstickIfEmbedded() {
+
+        if (!isBlocked(x, y)) {
+            return;
+        }
+
+        escapeToFreeSpace(48);
+    }
+
+    // =====================================
+    // 8D. ĐI VỀ HƯỚNG PLAYER VÀ TỰ ĐI VÒNG VẬT CẢN
+    // =====================================
+
+    // Thử đi theo hướng "angle" một bước. Phần lẻ pixel được cộng dồn qua các
+    // frame nên quái chậm (tốc độ 1-2, bị SLOW) vẫn đi được.
+    //  - hướng thẳng / lệch 45°: phải đi được ít nhất nửa quãng định đi theo
+    //    hướng mong muốn (chỉ trượt dọc tường thì không tính)
+    //  - hướng vuông góc (90°): chỉ cần nhích được, không được lùi
+    private boolean tryHeading(double angle, double wantAngle, int spd) {
+
+        double cw = Math.cos(wantAngle);
+        double sw = Math.sin(wantAngle);
+
+        double fx = Math.cos(angle) * spd + moveRemX;
+        double fy = Math.sin(angle) * spd + moveRemY;
+
+        // Cắt về 0, phần lẻ giữ lại cho frame sau
+        int ix = (int) fx;
+        int iy = (int) fy;
+
+        // Chưa đủ 1 pixel: chỉ dồn phần lẻ, chưa cần đi. Đây KHÔNG phải bị chắn.
+        if (ix == 0 && iy == 0) {
+            moveRemX = fx;
+            moveRemY = fy;
+            return true;
+        }
+
+        int oldX = x, oldY = y;
+        tryMove(ix, iy);
+
+        int movedX = x - oldX;
+        int movedY = y - oldY;
+        double moved = Math.hypot(movedX, movedY);
+        double progress = movedX * cw + movedY * sw;
+        double intended = ix * cw + iy * sw;
+
+        double offset = Math.abs(angle - wantAngle);
+
+        boolean ok;
+        if (offset < Math.toRadians(60)) {
+            ok = intended > 0 && progress >= intended * 0.5;
+        } else {
+            ok = moved >= 1 && progress >= -0.01;
+        }
+
+        if (ok) {
+            moveRemX = fx - ix;
+            moveRemY = fy - iy;
+            return true;
+        }
+
+        // Bị chắn: hoàn tác
+        x = oldX;
+        y = oldY;
+        return false;
+    }
+
+    // Đi về hướng (dirX, dirY) (vector đã chuẩn hóa), tự đi vòng nếu bị chắn.
+    // Trả về true nếu quái nhích được.
+    protected boolean steerMove(double dirX, double dirY) {
+
+        int spd = effectiveSpeed();
+        double want = Math.atan2(dirY, dirX);
+
+        boolean detouring = now() < detourUntil;
+
+        // 1. Đang cam kết đi vòng: thử hướng vòng cũ trước
+        if (detouring && tryHeading(want + detourOffset, want, spd)) {
+            return true;
+        }
+
+        // 2. Thử lần lượt: thẳng, lệch 45°, lệch 90° (bên ưu tiên trước)
+        for (double deg : STEER_DEGREES) {
+
+            double off = Math.toRadians(deg) * (deg == 0 ? 1 : detourSide);
+
+            if (tryHeading(want + off, want, spd)) {
+
+                if (deg == 0) {
+                    detourUntil = 0;                   // đường thẳng thông rồi
+                } else {
+                    detourOffset = off;
+                    detourSide = off > 0 ? 1 : -1;
+                    detourUntil = now() + 500;         // cam kết vòng ~0.5s
+                }
+
+                return true;
+            }
+        }
+
+        // Kẹt hoàn toàn: lần sau thử vòng bên kia
+        detourSide = -detourSide;
+        detourUntil = 0;
+        return false;
+    }
+
+    // =====================================
+    // 8E. ĐI THEO ĐƯỜNG A*
+    // =====================================
+
+    // Đường thẳng từ chân quái tới (tx, ty) có thông không (dùng vòng chân).
+    // Dùng isSolidCircle nên quái bay xuyên tường luôn trả về true.
+    private boolean hasClearLine(double tx, double ty) {
+
+        double fx = feetX();
+        double fy = feetY();
+        double dx = tx - fx;
+        double dy = ty - fy;
+        double dist = Math.hypot(dx, dy);
+
+        int steps = Math.max(1, (int) Math.ceil(dist / 8.0));
+        double r = feetRadius();
+
+        for (int s = 1; s <= steps; s++) {
+            double t = s / (double) steps;
+            if (isSolidCircle(fx + dx * t, fy + dy * t, r)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void clearPath() {
+        path = null;
+        pathIndex = 0;
+    }
+
+    // Đi về phía Player: thẳng nếu thông, ngược lại đi theo đường A*.
+    // Tìm đường thất bại thì quay về né cục bộ (steerMove).
+    private void chaseMove(double dx, double dy, double distance) {
+
+        double dirX = distance > 0 ? dx / distance : 0;
+        double dirY = distance > 0 ? dy / distance : 0;
+
+        // Tâm vòng chân của Player (cùng quy ước với GamePanel.placePlayerAtSpawn)
+        double tx = player.getX() + GamePanel.TILE_SIZE / 2.0;
+        double ty = player.getY() + GamePanel.TILE_SIZE / 2.0;
+
+        long t = now();
+
+        // 1. Đường thẳng có thông không (kiểm tra theo chu kỳ)
+        if (t >= nextLineCheck) {
+            lineClear = hasClearLine(tx, ty);
+            nextLineCheck = t + LINE_CHECK_INTERVAL_MS;
+            if (lineClear) {
+                clearPath();
+                nextPathTime = 0;   // lần sau bị chắn thì tìm đường ngay
+            }
+        }
+
+        if (lineClear) {
+            steerMove(dirX, dirY);
+            return;
+        }
+
+        // 2. Bị chắn: cần đường A*
+        boolean needPath = t >= nextPathTime
+                || (path != null
+                    && (pathIndex >= path.length
+                        || Math.hypot(tx - pathGoalX, ty - pathGoalY) > REPATH_DISTANCE));
+
+        if (needPath) {
+
+            GameMap map = gp.getGameMap();
+
+            if (map == null) {
+                steerMove(dirX, dirY);
+                return;
+            }
+
+            path = PATHFINDER.findPath(
+                    map::canStand,
+                    map.getWidth(), map.getHeight(),
+                    feetX(), feetY(), tx, ty, feetRadius());
+
+            pathIndex = 0;
+            pathGoalX = tx;
+            pathGoalY = ty;
+            nextPathTime = t + (path == null ? NO_PATH_RETRY_MS : REPATH_INTERVAL_MS);
+        }
+
+        if (path == null) {
+            // Không có đường (Player ở vùng kín...): né cục bộ cho đỡ đứng chết
+            steerMove(dirX, dirY);
+            return;
+        }
+
+        followPath(dirX, dirY);
+    }
+
+    private void followPath(double fallbackDirX, double fallbackDirY) {
+
+        double fx = feetX();
+        double fy = feetY();
+
+        // Đến gần điểm hiện tại thì chuyển sang điểm kế
+        double reach = Math.max(effectiveSpeed(), 4);
+
+        while (pathIndex < path.length
+                && Math.hypot(path[pathIndex][0] - fx, path[pathIndex][1] - fy) <= reach) {
+            pathIndex++;
+        }
+
+        if (pathIndex >= path.length) {
+            // Hết đường: đi thẳng nốt, lần sau tự tìm lại nếu vẫn bị chắn
+            clearPath();
+            steerMove(fallbackDirX, fallbackDirY);
+            return;
+        }
+
+        double wx = path[pathIndex][0] - fx;
+        double wy = path[pathIndex][1] - fy;
+        double len = Math.hypot(wx, wy);
+
+        // Đang theo đường nên bỏ trạng thái đi vòng cục bộ cũ
+        detourUntil = 0;
+
+        if (!steerMove(wx / len, wy / len)) {
+            // Đường cũ đã bị chắn (cửa đóng, prop mới...): tìm lại sớm
+            nextPathTime = Math.min(nextPathTime, now() + 150);
+            clearPath();
+        }
+    }
+
+    // =====================================
+    // 8F. GỠ KẸT
+    // =====================================
+
+    // Đang đuổi mà gần như không nhích trong STUCK_TIME_MS thì tự cứu:
+    //  - xóa đường / hướng đi vòng cũ để tính lại từ đầu
+    //  - nếu đang nằm TRONG vật cản thì đẩy ra chỗ trống gần nhất (tới 96px)
+    private void watchStuck() {
+
+        long t = now();
+
+        // update() không chạy lúc bị choáng / pause: bắt đầu đếm lại cho khỏi tính nhầm
+        boolean gap = t - lastWatchTime > 100;
+        lastWatchTime = t;
+
+        if (gap || isPlayerInAttackRange()) {
+            stuckSince = -1;
+            stuckRefX = x;
+            stuckRefY = y;
+            return;
+        }
+
+        if (Math.abs(x - stuckRefX) + Math.abs(y - stuckRefY) >= 4) {
+            stuckSince = -1;
+            stuckRefX = x;
+            stuckRefY = y;
+            return;
+        }
+
+        if (stuckSince < 0) {
+            stuckSince = t;
+            return;
+        }
+
+        if (t - stuckSince < STUCK_TIME_MS) {
+            return;
+        }
+
+        // Kẹt thật: thử lại mỗi STUCK_TIME_MS
+        stuckSince = t;
+
+        clearPath();
+        nextPathTime = 0;
+        nextLineCheck = 0;
+        detourUntil = 0;
+        detourSide = -detourSide;
+
+        if (isBlocked(x, y)) {
+            escapeToFreeSpace(STUCK_ESCAPE_RADIUS);
+        }
+    }
+
+    // Tìm chỗ trống gần nhất (quét vòng tròn, bước 4px) rồi dịch quái tới đó
+    private boolean escapeToFreeSpace(int maxRadius) {
+
+        for (int r = 4; r <= maxRadius; r += 4) {
+
+            int samples = Math.max(8, r / 2);
+
+            for (int i = 0; i < samples; i++) {
+
+                double a = i * Math.PI * 2 / samples;
+                int nx = x + (int) Math.round(Math.cos(a) * r);
+                int ny = y + (int) Math.round(Math.sin(a) * r);
+
+                if (!isBlocked(nx, ny)) {
+                    x = nx;
+                    y = ny;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     // =====================================
     // 9. TRUY ĐUỔI PLAYER
     // =====================================
@@ -515,21 +961,20 @@ public class Monster implements CombatTarget {
                 return;
             }
 
-            // Đủ gần nhưng chưa cùng hàng: chỉ đi dọc để căn hàng
+            // Đủ gần nhưng chưa cùng hàng: đi dọc để căn hàng.
+            // Nếu đi dọc bị chặn thì tự đi vòng thay vì đứng chết.
+            int before = y;
             moveVerticallyToAlign();
+
+            if (y == before && distance > 0) {
+                steerMove(dx / distance, dy / distance);
+            }
 
             return;
         }
 
         if (distance > 0) {
-
-            double directionX = dx / distance;
-            double directionY = dy / distance;
-
-            tryMove(
-                    (int) Math.round(directionX * effectiveSpeed()),
-                    (int) Math.round(directionY * effectiveSpeed())
-            );
+            chaseMove(dx, dy, distance);
         }
     }
 
@@ -852,13 +1297,24 @@ public class Monster implements CombatTarget {
         maxHp = Math.max(1, (int) Math.round(maxHp * hpScale));
         hp = maxHp;
         attackDamage = Math.max(1, (int) Math.round(attackDamage * damageScale));
-        if (boss) setCombatHitRadius(combatHitRadius * 1.15 * 1.20);
+        // Boss to hon 1.20 lan da nam trong visualScale (PlayState), khong nhan lai o day
+        if (boss) setCombatHitRadius(combatHitRadius * 1.15);
     }
 
     public void increaseMaxHealth(double multiplier) {
         double scale = Math.max(1, multiplier);
         maxHp = Math.max(1, (int) Math.round(maxHp * scale));
         hp = Math.max(1, (int) Math.round(hp * scale));
+    }
+
+    /** Nhan (hoac giam) mau va sat thuong. Dung cho boss duoc trieu hoi bi giam chi so (vd 0.5 = giam 50%). */
+    public void scaleStats(double hpMultiplier, double damageMultiplier) {
+        double hpMul = Math.max(0.01, hpMultiplier);
+        double dmgMul = Math.max(0.01, damageMultiplier);
+        maxHp = Math.max(1, (int) Math.round(maxHp * hpMul));
+        hp = Math.max(1, (int) Math.round(hp * hpMul));
+        attackDamage = Math.max(1, (int) Math.round(attackDamage * dmgMul));
+        bulletDamageScale *= dmgMul;
     }
 
     public void applyDemonHeartBuff(double hpMultiplier, double damageMultiplier) {
@@ -877,10 +1333,14 @@ public class Monster implements CombatTarget {
     }
 
     @Override public double x() { return x + solidOffsetX + solidWidth / 2.0; }
-    @Override public double y() { return y + solidOffsetY + solidHeight / 2.0 + combatOffsetY; }
+    @Override public double y() {
+        // Tam hitbox cach day o (chan quai) mot doan, doan do cung duoc phong theo visualScale
+        double centerFromTop = solidOffsetY + solidHeight / 2.0 + combatOffsetY;
+        return y + GamePanel.TILE_SIZE - (GamePanel.TILE_SIZE - centerFromTop) * visualScale;
+    }
     public double feetX() { return x + solidOffsetX + solidWidth / 2.0; }
     public double feetY() { return y + solidOffsetY + solidHeight / 2.0; }
-    @Override public double radius() { return combatHitRadius; }
+    @Override public double radius() { return combatHitRadius * visualScale; }
     @Override public long deathRevision() { return isDead() || state == MonsterState.DEAD ? 1 : 0; }
     @Override public boolean isAlive() { return hp > 0 && state != MonsterState.DEAD; }
     @Override public boolean crowdControlImmune() { return encounterBoss; }
@@ -1004,7 +1464,6 @@ public class Monster implements CombatTarget {
     protected int getHpBarOffsetY() {
         return 0;
     }
-    
 
     protected int getHealthBarY(int barHeight) {
         return y - healthBarTopOffset - barHeight / 2 + 8 + getHpBarOffsetY();
@@ -1130,6 +1589,7 @@ public class Monster implements CombatTarget {
 
         if (Double.isInfinite(top) || Double.isInfinite(bottom)) return;
 
+        fittedSpriteTop = top;
         double centerY = GamePanel.TILE_SIZE + (top + bottom) / 2.0;
         double halfH = (bottom - top) / 2.0;
 
@@ -1138,12 +1598,24 @@ public class Monster implements CombatTarget {
     }
 
     public final void drawHealthBarOverlay(Graphics2D g2) {
+        drawHealthBarOverlay(g2, 1.0);
+    }
+
+    /** visualScale: quai dang duoc ve phong to quanh chan bao nhieu lan, thanh mau duoc nang len tuong ung. */
+    public final void drawHealthBarOverlay(Graphics2D g2, double visualScale) {
         if (!isAlive() || encounterBoss) return;
 
         int barHeight = Math.max(9, healthBarWidth * (724 / 3) / 2172);
         int centerX = (int) Math.round(x());
         int barX = centerX - healthBarWidth / 2;
-        int barY = getHealthBarY(barHeight);
+        double feetY = y + GamePanel.TILE_SIZE;
+        int barY;
+        if (!Double.isNaN(fittedSpriteTop)) {
+            barY = (int) Math.round(feetY + fittedSpriteTop * visualScale) - barHeight - 6;
+        } else {
+            barY = getHealthBarY(barHeight);
+            barY = (int) Math.round(feetY - (feetY - barY) * visualScale);
+        }
         MonsterHealthBar.draw(g2, barX, barY, healthBarWidth, hp / (double) maxHp);
     }
 
@@ -1152,10 +1624,48 @@ public class Monster implements CombatTarget {
         java.awt.Stroke oldStroke = g.getStroke();
         try {
             g.setStroke(new BasicStroke(1.5f));
+
+            // Hitbox va chạm tường (vòng chân) - màu đỏ
             g.setColor(new Color(255, 70, 70, 210));
-            int left = x + solidOffsetX;
-            int top = y + solidOffsetY;
-            g.drawRect(left, top, solidWidth, solidHeight);
+            double fr = feetRadius();
+            double fcx = x + solidOffsetX + solidWidth / 2.0;
+            double fcy = y + solidOffsetY + solidHeight / 2.0;
+            int fd = (int) Math.ceil(fr * 2);
+            g.drawOval((int) Math.round(fcx - fr), (int) Math.round(fcy - fr), fd, fd);
+
+            // Đường A* đang đi - màu xanh
+            double[][] p = path;
+            if (p != null && pathIndex < p.length) {
+                g.setColor(new Color(60, 220, 255, 220));
+                int px = (int) Math.round(feetX());
+                int py = (int) Math.round(feetY());
+                for (int i = pathIndex; i < p.length; i++) {
+                    int nx = (int) Math.round(p[i][0]);
+                    int ny = (int) Math.round(p[i][1]);
+                    g.drawLine(px, py, nx, ny);
+                    g.drawOval(nx - 2, ny - 2, 4, 4);
+                    px = nx;
+                    py = ny;
+                }
+            }
+
+            // Dòng chẩn đoán trên đầu quái
+            boolean locked = combatStatuses.has(StatusEffect.Type.STUNNED)
+                    || combatStatuses.has(StatusEffect.Type.ROOTED)
+                    || knockbackRemaining > 0;
+            String info = state
+                    + (locked ? " LOCKED" : "")
+                    + (isBlocked(x, y) ? " EMBEDDED" : "")
+                    + (lineClear ? " line:ok" : " line:BLOCKED")
+                    + (path == null ? " path:none" : " path:" + path.length);
+            int tx0 = x - 20;
+            int ty0 = y - 6;
+            g.setColor(Color.BLACK);
+            g.drawString(info, tx0 + 1, ty0 + 1);
+            g.setColor(Color.WHITE);
+            g.drawString(info, tx0, ty0);
+
+            // Hitbox trúng đòn - màu vàng
             g.setColor(new Color(255, 210, 40, 220));
             int diameter = (int) Math.ceil(radius() * 2);
             g.drawOval((int) Math.round(this.x() - radius()),

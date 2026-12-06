@@ -86,7 +86,7 @@ public class BigMinotaur extends Monster {
     // ==========================================
 
     // Chỉnh kích thước BigMinotaur tại đây
-    private static final double DRAW_SCALE = 2.0;
+    private static final double DRAW_SCALE = 1.5;
 
     // Chân Monster lệch khỏi đáy ô bao nhiêu pixel
     private static final int GROUND_OFFSET = 0;

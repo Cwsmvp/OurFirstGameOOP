@@ -91,18 +91,22 @@ public final class MapIntegrationCheck {
                     states.keyPressed(KeyEvent.VK_ESCAPE);
                     ((WeaponManager) field(play, "weaponManager")).select(1);
                 }
-                killMonsters(game);
-                play.update(1.0 / 60);
+                for (int w = 0; w < entity.MonsterCatalog.WAVES; w++) {
+                    killMonsters(game);
+                    play.update(1.0 / 60);
+                }
                 require(room.isCleared(), "The room must clear after its monsters die");
                 require(!room.isLocked(), "Defeating the room's monsters must release its exits");
             }
             require(boss != null, "Every level needs a boss room");
             enterRoom(game, play, boss);
-            int phases = level == GameMap.LEVELS - 1 ? 3 : 1;
+            int phases = level == GameMap.LEVELS - 1 ? GameMap.FINAL_BOSS_PHASES : 1;
             for (int phase = 0; phase < phases; phase++) {
                 require(game.getMonsters().stream().anyMatch(Monster::isAlive), "Boss phase must spawn a monster");
-                killMonsters(game);
-                play.update(1.0 / 60);
+                for (int w = 0; w < entity.MonsterCatalog.WAVES; w++) {
+                    killMonsters(game);
+                    play.update(1.0 / 60);
+                }
                 require(boss.isCleared() == (phase == phases - 1), "Boss phases must complete in order");
             }
             require(map.isPortalOpen(), "Defeating the boss must open the portal");

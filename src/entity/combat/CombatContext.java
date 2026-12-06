@@ -19,7 +19,7 @@ public final class CombatContext {
     private final java.util.function.BiConsumer<Double, Double> screenShake;
     private final DoubleConsumer hitStop;
     private final BiConsumer<Double, Double> slowMotion;
-    private double cameraX, cameraY;
+    private double cameraX, cameraY, cameraZoom = 1.0, cameraCenterX = 480.0, cameraCenterY = 270.0;
     private double damageMultiplier = 1.0;
     private boolean brushExecuteUltimate;
     private Terrain terrain;
@@ -85,12 +85,19 @@ public final class CombatContext {
     }
 
     public void setCamera(double x, double y) { cameraX = x; cameraY = y; }
+    public void setCamera(double x, double y, double zoom, double viewW, double viewH) {
+        cameraX = x;
+        cameraY = y;
+        cameraZoom = Math.max(0.1, zoom);
+        cameraCenterX = viewW / 2.0;
+        cameraCenterY = viewH / 2.0;
+    }
     public void setDamageMultiplier(double multiplier) { damageMultiplier = Math.max(0.1, multiplier); }
     public double damageMultiplier() { return damageMultiplier; }
     public void setBrushExecuteUltimate(boolean enabled) { brushExecuteUltimate = enabled; }
     public boolean brushExecuteUltimate() { return brushExecuteUltimate; }
-    public double worldX(double screenX) { return screenX + cameraX; }
-    public double worldY(double screenY) { return screenY + cameraY; }
+    public double worldX(double screenX) { return (screenX - cameraCenterX) / cameraZoom + cameraCenterX + cameraX; }
+    public double worldY(double screenY) { return (screenY - cameraCenterY) / cameraZoom + cameraCenterY + cameraY; }
     public double cameraX() { return cameraX; }
     public double cameraY() { return cameraY; }
     public void setTerrain(Terrain terrain) { this.terrain = terrain; }
