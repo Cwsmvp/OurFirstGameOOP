@@ -285,6 +285,7 @@ public class Monster implements CombatTarget {
     // Bộ gỡ kẹt: quái đang đuổi mà đứng yên quá lâu
     private int stuckRefX, stuckRefY;
     private long stuckSince = -1;
+    private int stuckStrikes = 0;
     private long lastWatchTime = 0;
     private static final long STUCK_TIME_MS = 1200;
     private static final int STUCK_ESCAPE_RADIUS = 96;
@@ -622,7 +623,7 @@ public class Monster implements CombatTarget {
     }
 
     // Nếu quái đang nằm trong vật cản (spawn đè lên thùng...), đẩy ra chỗ trống gần nhất
-    private void unstickIfEmbedded() {
+    protected void unstickIfEmbedded() {
 
         if (!isBlocked(x, y)) {
             return;
@@ -762,7 +763,7 @@ public class Monster implements CombatTarget {
 
     // Đi về phía Player: thẳng nếu thông, ngược lại đi theo đường A*.
     // Tìm đường thất bại thì quay về né cục bộ (steerMove).
-    private void chaseMove(double dx, double dy, double distance) {
+    protected void chaseMove(double dx, double dy, double distance) {
 
         double dirX = distance > 0 ? dx / distance : 0;
         double dirY = distance > 0 ? dy / distance : 0;
@@ -864,7 +865,8 @@ public class Monster implements CombatTarget {
     // Đang đuổi mà gần như không nhích trong STUCK_TIME_MS thì tự cứu:
     //  - xóa đường / hướng đi vòng cũ để tính lại từ đầu
     //  - nếu đang nằm TRONG vật cản thì đẩy ra chỗ trống gần nhất (tới 96px)
-    private void watchStuck() {
+    //  - kẹt nhiều lần liên tiếp dù không nằm trong vật cản: nhích ra một đoạn nhỏ
+    protected void watchStuck() {
 
         long t = now();
 
@@ -880,6 +882,7 @@ public class Monster implements CombatTarget {
         }
 
         if (Math.abs(x - stuckRefX) + Math.abs(y - stuckRefY) >= 4) {
+            stuckStrikes = 0;
             stuckSince = -1;
             stuckRefX = x;
             stuckRefY = y;
@@ -904,8 +907,34 @@ public class Monster implements CombatTarget {
         detourUntil = 0;
         detourSide = -detourSide;
 
+        stuckStrikes++;
         if (isBlocked(x, y)) {
             escapeToFreeSpace(STUCK_ESCAPE_RADIUS);
+        } else if (stuckStrikes >= 2) {
+            // Mắc ở góc / khe hẹp nhiều lần liên tiếp: nhích ra một đoạn nhỏ
+            nudgeAround();
+        }
+    }
+
+    // Nhích quái ra vài pixel, ưu tiên hướng về Player, để thoát khỏi góc kẹt.
+    // Chỉ nhích tối đa 18px nên không thể xuyên qua tường (dày 48px).
+    private void nudgeAround() {
+
+        double base = Math.atan2(player.getY() - y, player.getX() - x);
+
+        for (int r = 6; r <= 18; r += 6) {
+            for (int i = 0; i < 8; i++) {
+
+                double a = base + i * Math.PI / 4;
+                int nx = x + (int) Math.round(Math.cos(a) * r);
+                int ny = y + (int) Math.round(Math.sin(a) * r);
+
+                if (!isBlocked(nx, ny)) {
+                    x = nx;
+                    y = ny;
+                    return;
+                }
+            }
         }
     }
 

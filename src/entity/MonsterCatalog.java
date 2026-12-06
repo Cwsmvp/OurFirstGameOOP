@@ -110,6 +110,12 @@ public final class MonsterCatalog {
         return Math.random() < bigChance(wave);
     }
 
+    /** Nhu rollBig(wave), nhung Man 5 (level 4) khong co quai to o dot 1 (boss cu chi ra o dot 2). */
+    public static boolean rollBig(int level, int wave) {
+        if (level >= 4 && wave == 0) return false;
+        return rollBig(wave);
+    }
+
     // ===================== PHONG BOSS: QUAI PHU THEO MOC MAU =====================
     /** Khi mau boss tut xuong cac moc nay (chi con moc 50%) thi goi them quai phu. */
     public static final double[] BOSS_ADD_THRESHOLDS = {0.50};

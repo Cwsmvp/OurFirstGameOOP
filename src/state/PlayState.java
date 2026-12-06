@@ -279,7 +279,9 @@ public class PlayState extends GameState {
         int index = 0;
         for (double[] point : gameMap.getSpawnPoints(room, count)) {
             boolean mainBoss = room.isBoss() && index == 0;
-            boolean big = !room.isBoss() && MonsterCatalog.rollBig(wave);
+            // Man 5, dot 2: dam bao co it nhat 1 boss cu (quai to) trong moi phong thuong
+            boolean forceBig = !room.isBoss() && level >= 4 && wave >= 1 && index == 0;
+            boolean big = !room.isBoss() && (forceBig || MonsterCatalog.rollBig(level, wave));
             Monster monster = MonsterCatalog.createEncounter(level, mainBoss, room.getPhase(), big, gsm.gp,
                     gsm.gp.getPlayer(), (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
                     (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
