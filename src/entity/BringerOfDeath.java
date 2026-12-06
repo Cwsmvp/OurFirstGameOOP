@@ -133,7 +133,7 @@ public class BringerOfDeath extends Monster {
     // ==========================================
 
     private static final double DRAW_SCALE = 2.0;
-    private static final double SPELL_SCALE = 2.0;
+    private static final double SPELL_SCALE = 3.0;
 
     private static final int GROUND_OFFSET = 0;
 
@@ -841,7 +841,12 @@ public class BringerOfDeath extends Monster {
     // 14. DRAW
     // ==========================================
 
+    // Cong spell nam o toa do the gioi (tam Player), khong duoc bi phong theo quai
     private void drawSpells(Graphics2D g2) {
+        drawUnscaled(g2, this::paintSpells);
+    }
+
+    private void paintSpells(Graphics2D g2) {
 
         long now = now();
 

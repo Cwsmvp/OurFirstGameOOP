@@ -522,7 +522,7 @@ public class Valentine extends Monster {
     // 3. HIỂN THỊ
     // ==========================================
 
-    private static final double DRAW_SCALE = 2.0;
+    private static final double DRAW_SCALE = 1.5;
 
     private static final boolean SMOOTH_SCALING = false;
 
@@ -1950,18 +1950,18 @@ public class Valentine extends Monster {
         // 1. Xác ngựa nằm lại sau khi chuyển giai đoạn
         if (corpseVisible) {
 
-            drawFrame(
-                    g2,
+            drawScaledAt(g2, corpseX, corpseY + GROUND_OFFSET, gg -> drawFrame(
+                    gg,
                     CORPSE,
                     corpseX,
                     corpseY + GROUND_OFFSET,
                     corpseLeft,
                     1f
-            );
+            ));
         }
 
         // 2. Xung kích
-        drawShockwave(g2, now);
+        drawUnscaled(g2, gg -> drawShockwave(gg, now));   // xung kich o toa do the gioi
 
         // 3. Ảo ảnh khi húc
         for (Snap s : trail) {
@@ -1975,14 +1975,16 @@ public class Valentine extends Monster {
 
             float alpha = TRAIL_ALPHA * (1f - (float) age / TRAIL_LIFE_MS);
 
-            drawFrame(
-                    g2,
-                    GHOST[s.index],
-                    s.x + TILE / 2.0,
-                    s.y + TILE + GROUND_OFFSET,
-                    s.left,
-                    alpha
-            );
+            final float ghostAlpha = alpha;
+            final Snap snap = s;
+            drawScaledAt(g2, s.x + TILE / 2.0, s.y + TILE + GROUND_OFFSET, gg -> drawFrame(
+                    gg,
+                    GHOST[snap.index],
+                    snap.x + TILE / 2.0,
+                    snap.y + TILE + GROUND_OFFSET,
+                    snap.left,
+                    ghostAlpha
+            ));
         }
 
         // 4. Valentine

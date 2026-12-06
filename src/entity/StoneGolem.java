@@ -1513,7 +1513,8 @@ public class StoneGolem extends Monster {
             drawBeam(g2);
         }
 
-        drawArms(g2);
-        drawExplosions(g2);
+        // Canh tay bay va vu no dap dat nam o toa do the gioi, khong bi phong theo quai
+        drawUnscaled(g2, this::drawArms);
+        drawUnscaled(g2, this::drawExplosions);
     }
 }

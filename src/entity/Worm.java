@@ -726,6 +726,6 @@ public class Worm extends Monster {
         drawBody(g2);
 
         // Cầu lửa và vụ nổ vẽ sau để nằm đè lên thân quái
-        drawProjectiles(g2);
+        drawUnscaled(g2, this::drawProjectiles);   // dan va vu no o toa do the gioi, khong bi phong theo quai
     }
 }

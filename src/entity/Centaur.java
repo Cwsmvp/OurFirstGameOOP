@@ -243,7 +243,7 @@ public class Centaur extends Monster {
     // 3. KÍCH THƯỚC HIỂN THỊ
     // ==========================================
 
-    private static final double DRAW_SCALE = 1.0;
+    private static final double DRAW_SCALE = 1.25;
 
     private static final boolean SMOOTH_SCALING = false;
 

@@ -18,6 +18,12 @@ public final class MonsterCatalog {
     private static final int[] BIG_COUNT = {2, 2, 2, 2};
     /** Boss Man 1..4: BringerOfDeath, StoneGolem, KingLion, Tengu. Phan tu cuoi: Valentine (boss cuoi Man 5). */
     private static final int[] LEVEL_BOSSES = {1, 21, 8, 22, 23};
+    /** Man 5: Valentine goi 4 boss Man 1..4 khi mau xuong duoi moc nay. */
+    public static final double FINAL_BOSS_SUMMON_THRESHOLD = 0.50;
+    /** Chi so (mau + sat thuong) cua 4 boss duoc Valentine goi: 0.5 = giam 50%. */
+    public static final double SUMMONED_BOSS_STAT_MULT = 0.5;
+    /** Man 5, phong phu: chi so cua boss Man 1..4 khi tro lai duoi dang quai to (1.0 = nhu quai to binh thuong cua man 5). */
+    private static final double BIG_BOSS_STAT_MULT = 1.0;
     /** Ti le ra quai to khi khong chi dinh nhom (ham createEncounter ban cu). */
     private static final double BIG_MONSTER_CHANCE = 0.25;
 
@@ -126,19 +132,44 @@ public final class MonsterCatalog {
                 game, player, x, y);
     }
 
+    /** So boss Man 1..4 (Valentine goi ra o Man 5). */
+    public static final int SUMMONED_BOSS_COUNT = 4;
+
+    /**
+     * Boss Man 1..4 do Valentine triệu hồi o Man 5: chi so cua Man 5 nhung giam theo SUMMONED_BOSS_STAT_MULT.
+     * @param bossIndex 0..3 = BringerOfDeath, StoneGolem, KingLion, Tengu
+     */
+    public static Monster createSummonedBoss(int bossIndex, GamePanel game, Player player, int x, int y) {
+        int k = Math.max(0, Math.min(SUMMONED_BOSS_COUNT - 1, bossIndex));
+        Monster monster = create(LEVEL_BOSSES[k], game, player, x, y);
+        monster.scaleForEncounter(4, true, k);
+        monster.scaleStats(SUMMONED_BOSS_STAT_MULT, SUMMONED_BOSS_STAT_MULT);
+        return monster;
+    }
+
     /**
      * @param level 0..4 (Man 1..5)
-     * @param boss  true = tao boss. Man 5: phase 0..3 = boss Man 1..4 (ban yeu), phase 4 = Valentine
-     * @param big   true = chon trong nhom quai to, false = nhom quai nho (bo qua neu la boss)
+     * @param boss  true = tao boss. Man 5: luon la Valentine (4 boss con lai do Valentine triệu hồi)
+     * @param big   true = chon trong nhom quai to, false = nhom quai nho (bo qua neu la boss).
+     *              Man 5: nhom quai to = boss Man 1..4 tro lai duoi dang quai thuong
      */
     public static Monster createEncounter(int level, boolean boss, int phase, boolean big,
                                           GamePanel game, Player player, int x, int y) {
         int stage = Math.max(0, Math.min(4, level));
         int index;
+        int scalePhase = phase;
+        boolean bigBoss = false;
         if (boss) {
-            index = (stage == 4)
-                    ? LEVEL_BOSSES[Math.max(0, Math.min(4, phase))]
-                    : LEVEL_BOSSES[stage];
+            if (stage == 4) {
+                index = LEVEL_BOSSES[4];     // Man 5: chi Valentine
+                scalePhase = 4;              // giu chi so Valentine nhu pha cuoi truoc day
+            } else {
+                index = LEVEL_BOSSES[stage];
+            }
+        } else if (stage == 4 && big) {
+            // Man 5, phong phu: boss cua Man 1..4 xuat hien lai duoi dang quai to
+            index = LEVEL_BOSSES[(int) (Math.random() * SUMMONED_BOSS_COUNT)];
+            bigBoss = true;
         } else {
             int poolStage = (stage == 4) ? (int) (Math.random() * LEVEL_POOLS.length) : stage;
             int[] pool = LEVEL_POOLS[poolStage];
@@ -150,7 +181,10 @@ public final class MonsterCatalog {
             index = pool[pick];
         }
         Monster monster = create(index, game, player, x, y);
-        monster.scaleForEncounter(stage, boss, phase);
+        monster.scaleForEncounter(stage, boss, scalePhase);
+        if (bigBoss && BIG_BOSS_STAT_MULT != 1.0) {
+            monster.scaleStats(BIG_BOSS_STAT_MULT, BIG_BOSS_STAT_MULT);
+        }
         return monster;
     }
 

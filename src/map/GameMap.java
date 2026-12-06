@@ -30,8 +30,11 @@ import java.util.Random;
 public final class GameMap {
     /** Number of levels (0..4). */
     public static final int LEVELS = 5;
-    /** Level 5 boss room: 4 weakened bosses of levels 1-4, then the final boss (phase indexes 0..4). */
-    public static final int FINAL_BOSS_PHASES = 5;
+    /**
+     * Level 5 boss room: now a single phase (only Valentine is spawned; the 4 weakened bosses of levels 1-4
+     * are summoned by PlayState when Valentine drops below 50% HP).
+     */
+    public static final int FINAL_BOSS_PHASES = 1;
     /** The signs of {@link #drawStatusIcon}: a spinning swirl with stars (stunned), lightning round the body, a purple drop (poisoned). */
     public static final int ICON_DIZZY = 0, ICON_SHOCK = 1, ICON_POISON = 2;
 
