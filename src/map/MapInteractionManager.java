@@ -684,6 +684,7 @@ public final class MapInteractionManager {
     private Consumer<Item> bossItemListener;
     private Consumer<String> messageListener;
     private Consumer<double[]> tameSummonListener;
+    private Consumer<List<Item>> sacrificeChoiceListener;
 
     public MapInteractionManager() {
     }
@@ -698,6 +699,10 @@ public final class MapInteractionManager {
 
     public void setTameSummonListener(Consumer<double[]> listener) {
         this.tameSummonListener = listener;
+    }
+
+    public void setSacrificeChoiceListener(Consumer<List<Item>> listener) {
+        this.sacrificeChoiceListener = listener;
     }
 
     private static final class EventNode {
@@ -1031,13 +1036,19 @@ public final class MapInteractionManager {
                     return true;
                 }
                 node.used = true;
-                Item reward = player.grantBossChestItem(RND);
+                List<Item> choices = player.getItems().rollDistinctItems(3, RND);
                 addFloatingText(node.x, node.y - 28,
-                        "Hiến tế -50 Max HP: Nhận " + reward.displayName(), reward.glowColor());
-                if (bossItemListener != null) bossItemListener.accept(reward);
+                        "Hiến tế -50 Max HP: Chọn 1 vật phẩm!", new Color(255, 215, 95));
                 if (effects != null) {
                     effects.burstPalette(node.x, node.y, 36,
                             new Color(220, 45, 65), new Color(255, 195, 95), Color.WHITE);
+                }
+                if (sacrificeChoiceListener != null) {
+                    sacrificeChoiceListener.accept(choices);
+                } else if (!choices.isEmpty()) {
+                    Item reward = choices.get(0);
+                    player.grantItem(reward);
+                    if (bossItemListener != null) bossItemListener.accept(reward);
                 }
                 return true;
             }

@@ -358,6 +358,24 @@ public final class GameMap {
         return !hits(x / s, y / s, radius / s, false);
     }
 
+    /** True if the straight line from (x1, y1) to (x2, y2) is unobstructed by walls or closed doors. */
+    public boolean hasLineOfSight(double x1, double y1, double x2, double y2) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double dist = Math.hypot(dx, dy);
+        if (dist <= 4.0) return true;
+        int steps = Math.max(2, (int) Math.ceil(dist / 8.0));
+        for (int i = 1; i < steps; i++) {
+            double t = i / (double) steps;
+            double sx = x1 + dx * t;
+            double sy = y1 + dy * t;
+            if (hits(sx / s, sy / s, 2.0 / s, false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** True if this tile can be walked on right now (floor and not a closed door). Props are not counted. */
     public boolean isWalkableTile(int col, int row) {
         return !L.blocked(col, row);

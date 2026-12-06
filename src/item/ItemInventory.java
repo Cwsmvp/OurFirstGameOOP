@@ -85,6 +85,15 @@ public final class ItemInventory {
         return pool.get(random.nextInt(pool.size()));
     }
 
+    /** Rolls {@code count} distinct random items from all available items. */
+    public List<Item> rollDistinctItems(int count, Random rng) {
+        Random random = rng != null ? rng : new Random();
+        List<Item> pool = new ArrayList<>();
+        Collections.addAll(pool, Item.values());
+        Collections.shuffle(pool, random);
+        return new ArrayList<>(pool.subList(0, Math.min(Math.max(0, count), pool.size())));
+    }
+
     public int getBonusMaxHp() {
         return count(Item.HEART_BOX) * Item.HEART_BOX_HP_BONUS;
     }
