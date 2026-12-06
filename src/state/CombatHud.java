@@ -4,6 +4,7 @@ import Main.GamePanel;
 import entity.Player;
 import entity.skill.Skill;
 import entity.weapons.Weapon;
+import entity.weapons.WeaponManager;
 import item.Item;
 import item.ItemBadgeRenderer;
 import item.ItemInventory;
@@ -20,6 +21,8 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Sprite-backed skill hub and player status bars. */
@@ -50,6 +53,54 @@ final class CombatHud {
 
     private final BufferedImage hub = load("/ui/skill_hub.png");
     private final BufferedImage bars = load("/ui/player_bars.png");
+    private final List<ItemSlotHitbox> itemHitboxes = new ArrayList<>();
+    private Item selectedItem;
+    private Rectangle popupBounds;
+
+    private record ItemSlotHitbox(Rectangle bounds, Item item) {}
+
+    boolean hasSelectedItem() {
+        return selectedItem != null;
+    }
+
+    void clearSelectedItem() {
+        selectedItem = null;
+    }
+
+    boolean handleClick(int mx, int my) {
+        for (ItemSlotHitbox hit : itemHitboxes) {
+            if (hit.bounds.contains(mx, my)) {
+                selectedItem = (selectedItem == hit.item) ? null : hit.item;
+                return true;
+            }
+        }
+        if (selectedItem != null) {
+            if (popupBounds != null && popupBounds.contains(mx, my)) {
+                selectedItem = null;
+                return true;
+            }
+            selectedItem = null;
+            return true;
+        }
+        return false;
+    }
+
+    void draw(Graphics2D g, WeaponManager weaponManager, Player player) {
+        Weapon weapon = weaponManager == null ? null : weaponManager.current();
+        draw(g, weapon, player);
+        if (weaponManager != null) {
+            int hubWidth = 300;
+            int hubHeight = (int) Math.round(HUB_SOURCE_HEIGHT * hubWidth / (double) HUB_SOURCE_WIDTH);
+            int hubY = GamePanel.GAME_HEIGHT - hubHeight - 8;
+            drawWeaponSlots(g, weaponManager, 8, hubY - 26);
+        }
+        if (selectedItem != null && player != null && player.getItems().has(selectedItem)) {
+            drawItemDetailPopup(g, selectedItem, player.getItems().count(selectedItem), weapon, 8, 116);
+        } else {
+            selectedItem = null;
+            popupBounds = null;
+        }
+    }
 
     void draw(Graphics2D g, Weapon weapon, Player player) {
         int screenWidth = GamePanel.GAME_WIDTH;
@@ -65,6 +116,7 @@ final class CombatHud {
     }
 
     private void drawBossItems(Graphics2D g, Player player, int x, int y) {
+        itemHitboxes.clear();
         if (player == null) return;
         ItemInventory inv = player.getItems();
         Map<Item, Integer> entries = inv.entries();
@@ -96,12 +148,14 @@ final class CombatHud {
         for (Map.Entry<Item, Integer> entry : entries.entrySet()) {
             Item item = entry.getKey();
             int count = entry.getValue();
-            g.setColor(new Color(26, 22, 32, 220));
+            boolean isSelected = item == selectedItem;
+            g.setColor(isSelected ? new Color(63, 42, 24, 240) : new Color(26, 22, 32, 220));
             g.fillRoundRect(ix, iy, slotSize, slotSize, 6, 6);
-            g.setColor(item.primaryColor());
+            g.setColor(isSelected ? GOLD : item.primaryColor());
             g.drawRoundRect(ix, iy, slotSize, slotSize, 6, 6);
 
             ItemBadgeRenderer.drawIcon(g, item, ix + slotSize / 2, iy + slotSize / 2, 16);
+            itemHitboxes.add(new ItemSlotHitbox(new Rectangle(ix, iy, slotSize, slotSize), item));
 
             if (count > 1) {
                 g.setFont(countFont);
@@ -116,6 +170,84 @@ final class CombatHud {
 
         g.setFont(oldFont);
         g.setColor(oldColor);
+    }
+
+    private void drawItemDetailPopup(Graphics2D g, Item item, int count, Weapon currentWeapon, int x, int y) {
+        Font oldFont = g.getFont();
+        Color oldColor = g.getColor();
+        Font titleFont = new Font(Font.SANS_SERIF, Font.BOLD, 12);
+        Font bodyFont = new Font(Font.SANS_SERIF, Font.PLAIN, 11);
+        Font hintFont = new Font(Font.SANS_SERIF, Font.PLAIN, 10);
+
+        int width = 320;
+        int textWidth = width - 24;
+        FontMetrics bodyMetrics = g.getFontMetrics(bodyFont);
+
+        List<String> baseLines = wrapText(item.description(), textWidth, bodyMetrics);
+        boolean hasSynergy = item.synergyWeapon() != null && !item.synergyWeapon().isEmpty();
+        boolean synergyActive = hasSynergy && currentWeapon != null
+                && item.synergyWeapon().equalsIgnoreCase(currentWeapon.name());
+        List<String> synergyLines = hasSynergy
+                ? wrapText("Cộng hưởng (" + item.synergyWeapon() + "): " + item.synergyDescription(), textWidth, bodyMetrics)
+                : List.of();
+
+        int lineH = bodyMetrics.getHeight();
+        int height = 42 + baseLines.size() * lineH
+                + (hasSynergy ? 8 + synergyLines.size() * lineH : 0)
+                + 20;
+
+        popupBounds = new Rectangle(x, y, width, height);
+        g.setColor(new Color(12, 14, 22, 238));
+        g.fillRoundRect(x, y, width, height, 10, 10);
+        g.setColor(item.primaryColor());
+        g.drawRoundRect(x, y, width, height, 10, 10);
+
+        ItemBadgeRenderer.drawIcon(g, item, x + 20, y + 20, 20);
+        g.setFont(titleFont);
+        g.setColor(GOLD);
+        String title = item.displayName() + (count > 1 ? " (x" + count + ")" : "");
+        g.drawString(title, x + 38, y + 24);
+
+        int ty = y + 44;
+        g.setFont(bodyFont);
+        g.setColor(WHITE);
+        for (String line : baseLines) {
+            g.drawString(line, x + 12, ty);
+            ty += lineH;
+        }
+        if (hasSynergy) {
+            ty += 6;
+            g.setColor(synergyActive ? new Color(130, 245, 165) : new Color(255, 205, 110));
+            for (String line : synergyLines) {
+                g.drawString(line, x + 12, ty);
+                ty += lineH;
+            }
+        }
+        g.setFont(hintFont);
+        g.setColor(new Color(165, 180, 200));
+        g.drawString("Click vào item hoặc ESC để đóng", x + 12, y + height - 8);
+
+        g.setFont(oldFont);
+        g.setColor(oldColor);
+    }
+
+    private List<String> wrapText(String text, int maxWidth, FontMetrics metrics) {
+        List<String> lines = new ArrayList<>();
+        if (text == null || text.isEmpty()) return lines;
+        StringBuilder current = new StringBuilder();
+        for (String word : text.split("\\s+")) {
+            String candidate = current.isEmpty() ? word : current + " " + word;
+            if (metrics.stringWidth(candidate) <= maxWidth || current.isEmpty()) {
+                current.setLength(0);
+                current.append(candidate);
+            } else {
+                lines.add(current.toString());
+                current.setLength(0);
+                current.append(word);
+            }
+        }
+        if (!current.isEmpty()) lines.add(current.toString());
+        return lines;
     }
 
     private void drawPlayerBars(Graphics2D g, Weapon weapon, Player player, int hpY, int energyY) {
@@ -243,8 +375,39 @@ final class CombatHud {
         return second.isEmpty() ? new String[]{first} : new String[]{first, second};
     }
 
+    private void drawWeaponSlots(Graphics2D g, WeaponManager weaponManager, int x, int y) {
+        java.util.List<Weapon> equipped = weaponManager.equipped();
+        int activeSlot = weaponManager.currentSlot();
+        Font oldFont = g.getFont();
+        Color oldColor = g.getColor();
+        Font slotFont = new Font(Font.SANS_SERIF, Font.BOLD, 10);
+        g.setFont(slotFont);
+        FontMetrics fm = g.getFontMetrics();
+
+        int curX = x;
+        int pillH = 22;
+        for (int i = 0; i < equipped.size(); i++) {
+            Weapon w = equipped.get(i);
+            if (w == null) continue;
+            boolean active = (i + 1) == activeSlot;
+            String label = (i + 1) + ". " + w.name();
+            int pillW = fm.stringWidth(label) + 14;
+
+            g.setColor(active ? new Color(63, 31, 18, 235) : new Color(14, 12, 18, 195));
+            g.fillRoundRect(curX, y, pillW, pillH, 6, 6);
+            g.setColor(active ? GOLD : new Color(110, 125, 145, 170));
+            g.drawRoundRect(curX, y, pillW, pillH, 6, 6);
+            g.setColor(active ? GOLD : WHITE);
+            g.drawString(label, curX + 7, y + 15);
+            curX += pillW + 5;
+        }
+
+        g.setFont(oldFont);
+        g.setColor(oldColor);
+    }
+
     private void drawControlsHint(Graphics2D g, int screenWidth) {
-        String hint = "1–7 Đổi vũ khí  ·  F3 Hitbox  ·  F4 Nạp ulti";
+        String hint = "1–3 Đổi vũ khí  ·  F3 Hitbox  ·  F4 Nạp ulti";
         Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 10);
         Font oldFont = g.getFont();
         g.setFont(font);

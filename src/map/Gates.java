@@ -670,7 +670,7 @@ final class Gates {
             double was = g.o;
             boolean close = Math.hypot(px - g.cx, py - g.cy) < 360;
             g.wasLocked = g.locked;
-            g.locked = g.r.isLocked() || (g.r.isBoss() && L.cleared < L.normalCount);
+            g.locked = g.r.isLocked();
             if (g.wasLocked && !g.locked) g.transition = .35;
             g.transition = Math.max(0, g.transition - dt);
             g.tg = !g.locked && near ? 1 : 0;

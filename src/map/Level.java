@@ -128,7 +128,7 @@ final class Level {
         int door = doorOf[idx(tx, ty)];
         if (door < 0) return false;
         Room room = rooms.get(door);
-        return room.isLocked() || (room.isBoss() && cleared < normalCount);
+        return room.isLocked();
     }
 
     Room roomOf(double x, double y) {

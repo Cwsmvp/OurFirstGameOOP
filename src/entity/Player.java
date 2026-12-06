@@ -2,6 +2,7 @@ package entity;
 
 import Main.GamePanel;
 import Main.KeyHandler;
+import entity.weapons.Weapon;
 import item.Item;
 import item.ItemInventory;
 
@@ -39,6 +40,8 @@ public class Player {
 
     // ===== Hệ thống vật phẩm từ rương Boss =====
     private final ItemInventory items = new ItemInventory();
+    private Weapon activeWeapon;
+    private int maxHpPenalty = 0;
     private double reviveInvulnSeconds = 0;
     private boolean revivedNoticePending = false;
 
@@ -187,7 +190,7 @@ public class Player {
 
         if (moving) {
             double speed = (keyHandler.isRunPressed() ? RUN_SPEED : WALK_SPEED)
-                    * movementSpeedMultiplier * items.getMoveSpeedMultiplier();
+                    * movementSpeedMultiplier * items.getMoveSpeedMultiplier(activeWeapon);
             double length = Math.hypot(horizontal, vertical);
             moveTo(x + horizontal / length * speed * dt * 60.0,
                     y + vertical / length * speed * dt * 60.0);
@@ -220,12 +223,28 @@ public class Player {
         return items;
     }
 
+    public void setActiveWeapon(Weapon weapon) {
+        this.activeWeapon = weapon;
+    }
+
     public int getMaxHp() {
-        return MAX_HP + items.getBonusMaxHp();
+        return Math.max(1, MAX_HP + items.getBonusMaxHp() - maxHpPenalty);
+    }
+
+    public boolean reduceMaxHp(int amount) {
+        if (amount <= 0 || getMaxHp() <= amount) return false;
+        maxHpPenalty += amount;
+        hp = Math.min(hp, getMaxHp());
+        return true;
     }
 
     public int getMaxShield() {
-        return MAX_SHIELD;
+        return items.getMaxShieldOverride(MAX_SHIELD);
+    }
+
+    public void heal(int amount) {
+        if (amount <= 0 || hp <= 0) return;
+        hp = Math.min(getMaxHp(), hp + amount);
     }
 
     /** Grants a random Boss-Chest-exclusive item to the player. */
@@ -234,6 +253,8 @@ public class Player {
         items.add(rolled);
         if (rolled == Item.HEART_BOX) {
             hp = Math.min(getMaxHp(), hp + Item.HEART_BOX_HP_BONUS);
+        } else if (rolled == Item.DAOIST_ROBE) {
+            shield = Math.min(getMaxShield(), shield + (Item.DAOIST_ROBE_MAX_SHIELD - MAX_SHIELD));
         }
         return rolled;
     }
@@ -254,7 +275,7 @@ public class Player {
             return;
         }
 
-        damage = (int) Math.ceil(damage * (1 - incomingDamageReduction) * items.getIncomingDamageMultiplier());
+        damage = (int) Math.ceil(damage * (1 - incomingDamageReduction) * items.getIncomingDamageMultiplier(activeWeapon));
         if (damage <= 0) return;
 
         damage = Math.max(0, damage - items.getFlatDamageReduction());

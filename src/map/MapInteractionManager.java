@@ -672,6 +672,7 @@ public final class MapInteractionManager {
     private final List<LootDrop> drops = new ArrayList<>();
     private final List<Chest> chests = new ArrayList<>();
     private final List<Shrine> shrines = new ArrayList<>();
+    private final List<EventNode> eventNodes = new ArrayList<>();
     private final List<FloatingNotification> notifications = new ArrayList<>();
 
     // Buffs người chơi
@@ -679,13 +680,111 @@ public final class MapInteractionManager {
     private double berserkTimer = 0.0;
     private double floorStepTimer = 0.0;
     private int currentLevel = 0;
+    private GameMap currentGameMap;
     private Consumer<Item> bossItemListener;
+    private Consumer<String> messageListener;
+    private Consumer<double[]> tameSummonListener;
 
     public MapInteractionManager() {
     }
 
     public void setBossItemListener(Consumer<Item> listener) {
         this.bossItemListener = listener;
+    }
+
+    public void setMessageListener(Consumer<String> listener) {
+        this.messageListener = listener;
+    }
+
+    public void setTameSummonListener(Consumer<double[]> listener) {
+        this.tameSummonListener = listener;
+    }
+
+    private static final class EventNode {
+        final double x, y;
+        final Room.EventVariant variant;
+        boolean used;
+        double pulse;
+
+        EventNode(double x, double y, Room.EventVariant variant) {
+            this.x = x;
+            this.y = y;
+            this.variant = variant;
+        }
+
+        void update(double dt) {
+            pulse += dt * 3.2;
+        }
+
+        String promptLabel() {
+            return switch (variant) {
+                case TREASURE -> "Mở Rương Sự Kiện";
+                case SACRIFICE -> "Hiến Tế (-50 Max HP -> Item)";
+                case PORTAL -> "Dịch Chuyển Màn Sau";
+                case SUPPLY -> "Trạm Tiếp Tế (Hồi 100%)";
+                case TAMING -> "Thuần Thú Đồng Minh";
+            };
+        }
+
+        void draw(Graphics2D g2, boolean canInteract) {
+            int cx = (int) Math.round(x);
+            int cy = (int) Math.round(y);
+            int floatY = used ? 0 : (int) Math.round(Math.sin(pulse) * 2.0);
+            int drawY = cy + floatY;
+
+            g2.setColor(new Color(0, 0, 0, 100));
+            g2.fillOval(cx - 18, cy + 8, 36, 12);
+
+            switch (variant) {
+                case TREASURE -> {
+                    g2.setColor(used ? new Color(75, 65, 55) : new Color(210, 155, 40));
+                    g2.fillRoundRect(cx - 16, drawY - 12, 32, 22, 6, 6);
+                    g2.setColor(used ? new Color(110, 100, 90) : new Color(255, 225, 95));
+                    g2.drawRoundRect(cx - 16, drawY - 12, 32, 22, 6, 6);
+                    g2.fillRect(cx - 16, drawY - 3, 32, 4);
+                    g2.fillRect(cx - 3, drawY - 5, 6, 8);
+                }
+                case SACRIFICE -> {
+                    g2.setColor(used ? new Color(70, 70, 78) : new Color(120, 40, 50));
+                    g2.fillRect(cx - 14, drawY + 2, 28, 10);
+                    g2.fillRoundRect(cx - 9, drawY - 16, 18, 20, 6, 6);
+                    g2.setColor(used ? new Color(110, 110, 120) : new Color(255, 85, 95));
+                    g2.drawRoundRect(cx - 9, drawY - 16, 18, 20, 6, 6);
+                    if (!used) {
+                        g2.fillOval(cx - 4, drawY - 12, 8, 8);
+                    }
+                }
+                case PORTAL -> {
+                    g2.setColor(used ? new Color(60, 70, 85) : new Color(55, 165, 255, 190));
+                    g2.fillOval(cx - 16, drawY - 18, 32, 34);
+                    g2.setColor(used ? new Color(100, 110, 125) : new Color(185, 240, 255));
+                    g2.drawOval(cx - 16, drawY - 18, 32, 34);
+                    if (!used) {
+                        g2.fillOval(cx - 8, drawY - 9, 16, 16);
+                    }
+                }
+                case SUPPLY -> {
+                    g2.setColor(used ? new Color(60, 75, 70) : new Color(45, 185, 130));
+                    g2.fillRoundRect(cx - 14, drawY - 14, 28, 26, 8, 8);
+                    g2.setColor(used ? new Color(105, 120, 115) : new Color(195, 255, 225));
+                    g2.drawRoundRect(cx - 14, drawY - 14, 28, 26, 8, 8);
+                    g2.fillRect(cx - 2, drawY - 8, 4, 14);
+                    g2.fillRect(cx - 7, drawY - 3, 14, 4);
+                }
+                case TAMING -> {
+                    g2.setColor(used ? new Color(70, 75, 80) : new Color(185, 135, 45));
+                    g2.fillOval(cx - 16, drawY - 6, 32, 18);
+                    g2.setColor(used ? new Color(105, 110, 115) : new Color(255, 225, 110));
+                    g2.drawOval(cx - 16, drawY - 6, 32, 18);
+                    g2.setColor(used ? new Color(90, 95, 100) : new Color(105, 235, 215));
+                    g2.fillOval(cx - 6, drawY - 16, 12, 12);
+                }
+            }
+
+            if (canInteract && !used) {
+                drawPromptBadge(g2, cx, drawY - 30, promptLabel());
+            }
+        }
     }
 
     public double getSpeedMultiplier() {
@@ -723,9 +822,10 @@ public final class MapInteractionManager {
             spawnFloorFootprint(px, py, level, effects);
         }
 
-        // Cập nhật Shrines & Chests
+        // Cập nhật Shrines, Chests & EventNodes
         for (Chest chest : chests) chest.update(dt);
         for (Shrine shrine : shrines) shrine.update(dt);
+        for (EventNode eventNode : eventNodes) eventNode.update(dt);
 
         // Cập nhật Loot Drops & Nhặt đồ
         for (Iterator<LootDrop> it = drops.iterator(); it.hasNext(); ) {
@@ -894,6 +994,96 @@ public final class MapInteractionManager {
                 return true;
             }
         }
+
+        // 3. Kiểm tra Phòng Event (< 70px)
+        for (EventNode node : eventNodes) {
+            if (!node.used && Math.hypot(px - node.x, py - node.y) <= 70.0) {
+                return interactEventNode(node, player, wm, effects);
+            }
+        }
+        return false;
+    }
+
+    private boolean interactEventNode(EventNode node, Player player, WeaponManager wm, EffectManager effects) {
+        switch (node.variant) {
+            case TREASURE -> {
+                node.used = true;
+                if (player != null) {
+                    Item reward = player.grantBossChestItem(RND);
+                    addFloatingText(node.x, node.y - 28,
+                            "Rương Sự Kiện: " + reward.displayName(), reward.glowColor());
+                    if (bossItemListener != null) bossItemListener.accept(reward);
+                }
+                if (effects != null) {
+                    effects.burstPalette(node.x, node.y, 32,
+                            new Color(255, 215, 0), new Color(255, 245, 160), Color.WHITE);
+                }
+                return true;
+            }
+            case SACRIFICE -> {
+                if (player == null || player.getMaxHp() <= 50) {
+                    String msg = "Không đủ máu tối đa (cần > 50 HP tối đa) để hiến tế!";
+                    addFloatingText(node.x, node.y - 28, msg, new Color(255, 95, 95));
+                    if (messageListener != null) messageListener.accept(msg);
+                    return true;
+                }
+                if (!player.reduceMaxHp(50)) {
+                    return true;
+                }
+                node.used = true;
+                Item reward = player.grantBossChestItem(RND);
+                addFloatingText(node.x, node.y - 28,
+                        "Hiến tế -50 Max HP: Nhận " + reward.displayName(), reward.glowColor());
+                if (bossItemListener != null) bossItemListener.accept(reward);
+                if (effects != null) {
+                    effects.burstPalette(node.x, node.y, 36,
+                            new Color(220, 45, 65), new Color(255, 195, 95), Color.WHITE);
+                }
+                return true;
+            }
+            case PORTAL -> {
+                node.used = true;
+                addFloatingText(node.x, node.y - 28, "Dịch chuyển sang màn tiếp theo!", new Color(115, 225, 255));
+                if (effects != null) {
+                    effects.burstPalette(node.x, node.y, 32,
+                            new Color(65, 175, 255), new Color(195, 245, 255), Color.WHITE);
+                }
+                if (currentGameMap != null) {
+                    currentGameMap.advanceToNextLevel();
+                }
+                return true;
+            }
+            case SUPPLY -> {
+                node.used = true;
+                if (player != null) {
+                    player.hp = player.getMaxHp();
+                    player.shield = player.getMaxShield();
+                }
+                if (wm != null) {
+                    wm.fillAllUltimateEnergy();
+                }
+                String msg = "Trạm Tiếp Tế: Hồi đầy 100% Máu, Giáp & Ultimate!";
+                addFloatingText(node.x, node.y - 28, msg, new Color(95, 245, 165));
+                if (messageListener != null) messageListener.accept(msg);
+                if (effects != null) {
+                    effects.burstPalette(node.x, node.y, 36,
+                            new Color(60, 235, 155), new Color(195, 255, 225), Color.WHITE);
+                }
+                return true;
+            }
+            case TAMING -> {
+                node.used = true;
+                addFloatingText(node.x, node.y - 28, "Thuần thú thành công!", new Color(255, 225, 95));
+                if (tameSummonListener != null) {
+                    tameSummonListener.accept(new double[]{node.x, node.y});
+                }
+                if (effects != null) {
+                    effects.burstPalette(node.x, node.y, 34,
+                            new Color(255, 215, 75), new Color(110, 240, 220), Color.WHITE);
+                }
+                return true;
+            }
+        }
         return false;
     }
 
@@ -947,9 +1137,11 @@ public final class MapInteractionManager {
 
     public void onLevelChange(int level, GameMap gameMap) {
         currentLevel = level;
+        currentGameMap = gameMap;
         drops.clear();
         chests.clear();
         shrines.clear();
+        eventNodes.clear();
         notifications.clear();
         speedBuffTimer = 0;
         berserkTimer = 0;
@@ -976,6 +1168,15 @@ public final class MapInteractionManager {
             double ay = (specialRoom.getTileY() + specialRoom.getTileHeight() / 2.0) * ts;
             shrines.add(new Shrine(ax, ay, ShrineType.FURY_ALTAR));
         }
+
+        // 3. Đặt đối tượng sự kiện ở giữa các Phòng Event
+        for (Room r : rooms) {
+            if (r.isEvent() && r.getEventVariant() != null) {
+                double ex = (r.getTileX() + r.getTileWidth() / 2.0) * ts;
+                double ey = (r.getTileY() + r.getTileHeight() / 2.0) * ts;
+                eventNodes.add(new EventNode(ex, ey, r.getEventVariant()));
+            }
+        }
     }
 
     /** Trả về danh sách POI để vẽ lên Minimap: [x, y, type] (type 1.0 = Chest, 2.0 = Shrine) */
@@ -986,6 +1187,9 @@ public final class MapInteractionManager {
         }
         for (Shrine s : shrines) {
             if (!s.used) list.add(new double[]{s.x, s.y, 2.0});
+        }
+        for (EventNode e : eventNodes) {
+            if (!e.used) list.add(new double[]{e.x, e.y, 2.0});
         }
         return list;
     }
@@ -1004,6 +1208,12 @@ public final class MapInteractionManager {
         for (Shrine shrine : shrines) {
             boolean canInteract = !shrine.used && Math.hypot(px - shrine.x, py - shrine.y) <= 70.0;
             shrine.draw(g2, canInteract);
+        }
+
+        // 1.5 Vẽ đối tượng Phòng Event
+        for (EventNode eventNode : eventNodes) {
+            boolean canInteract = !eventNode.used && Math.hypot(px - eventNode.x, py - eventNode.y) <= 70.0;
+            eventNode.draw(g2, canInteract);
         }
 
         // 2. Vẽ Bảo Rương

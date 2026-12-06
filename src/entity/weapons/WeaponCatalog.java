@@ -1,8 +1,10 @@
 package entity.weapons;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
@@ -10,6 +12,7 @@ import java.util.TreeMap;
 /** Loads weapon classes from data files, keeping weapon selection out of Player and GamePanel. */
 public final class WeaponCatalog {
     private final Map<Integer, Weapon> slots = new TreeMap<>();
+    private final Map<Weapon, BufferedImage> icons = new IdentityHashMap<>();
 
     public WeaponCatalog() {
         Path directory = Path.of("res/data/weapons");
@@ -46,6 +49,21 @@ public final class WeaponCatalog {
             }
             Weapon instance = (Weapon) type.getDeclaredConstructor().newInstance();
             slots.put(slot, instance);
+            BufferedImage customIcon = instance.icon();
+            if (customIcon != null) {
+                icons.put(instance, customIcon);
+            } else {
+                String spritePath = data.getProperty("sprite");
+                if (spritePath == null || spritePath.isBlank()) {
+                    spritePath = data.getProperty("sprite.form1");
+                }
+                if (spritePath != null && !spritePath.isBlank()) {
+                    BufferedImage img = WeaponResources.loadImage(type, spritePath, instance.name());
+                    if (img != null) {
+                        icons.put(instance, img);
+                    }
+                }
+            }
         } catch (IOException | ReflectiveOperationException | NumberFormatException ex) {
             System.err.println("Unable to load weapon " + file + ": " + ex.getMessage());
         }
@@ -54,4 +72,9 @@ public final class WeaponCatalog {
     public Weapon get(int slot) { return slots.get(slot); }
     public boolean has(int slot) { return slots.containsKey(slot); }
     public java.util.Collection<Weapon> all() { return slots.values(); }
+    public BufferedImage icon(Weapon weapon) {
+        if (weapon == null) return null;
+        BufferedImage custom = weapon.icon();
+        return custom != null ? custom : icons.get(weapon);
+    }
 }

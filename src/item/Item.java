@@ -53,6 +53,38 @@ public enum Item {
             "Sạc ulti nhanh hơn 10%",
             new Color(245, 220, 55),
             new Color(255, 250, 175)
+    ),
+    GOLDEN_HEADBAND(
+            "Vòng kim cô",
+            "Giảm 15% damage nhận vào, giảm 10% tốc độ, giảm 15% damage gây ra",
+            new Color(255, 210, 65),
+            new Color(255, 245, 175),
+            "Gậy Như Ý",
+            "Bỏ hết debuff tốc độ & sát thương; mỗi 7s triệu hồi 1 phân thân (tối đa 3, chỉ số = 50% bản thân, phân thân mới thay thế phân thân cũ nhất)"
+    ),
+    RED_HARE(
+            "Ngựa xích thố",
+            "Tăng 20% tốc độ, miễn nhiễm damage từ môi trường",
+            new Color(225, 60, 45),
+            new Color(255, 175, 120),
+            "Azure Dragon Guan Dao",
+            "Tăng 100% damage nhận vào nhưng tăng 300% damage gây ra"
+    ),
+    DAOIST_ROBE(
+            "Đạo bào",
+            "Tăng giới hạn giáp lên 200",
+            new Color(85, 195, 235),
+            new Color(195, 245, 255),
+            "Calligraphy Brush",
+            "Ultimate của Calligraphy Brush không chỉ định hình quái mà trực tiếp kết liễu luôn quái"
+    ),
+    DEMON_HEART(
+            "Trái tim quỷ",
+            "Sạc ultimate nhanh hơn 30%, tăng 10% damage gây ra; mỗi phòng trừ boss sinh thêm 2 quái, quái +15% damage & +30% máu",
+            new Color(185, 35, 95),
+            new Color(255, 115, 165),
+            "The Demon-Cursed Katana",
+            "Sạc ultimate nhanh hơn 50%, gây damage hồi 10% máu; mỗi phòng trừ boss sinh thêm 4 quái, quái +30% damage & +50% máu"
     );
 
     public static final int HEART_BOX_HP_BONUS = 50;
@@ -62,17 +94,37 @@ public enum Item {
     public static final double WIND_BOOTS_MOVE_SPEED_MULTIPLIER = 1.08;
     public static final double BERSERKER_DAMAGE_MULTIPLIER = 2.0;
     public static final double BATTERY_CHARGE_MULTIPLIER = 1.10;
+    public static final double GOLDEN_HEADBAND_INCOMING_MULTIPLIER = 0.85;
+    public static final double GOLDEN_HEADBAND_SPEED_MULTIPLIER = 0.90;
+    public static final double GOLDEN_HEADBAND_DAMAGE_MULTIPLIER = 0.85;
+    public static final double RED_HARE_SPEED_MULTIPLIER = 1.20;
+    public static final double RED_HARE_GUANDAO_INCOMING_MULTIPLIER = 2.0;
+    public static final double RED_HARE_GUANDAO_DAMAGE_MULTIPLIER = 4.0;
+    public static final int DAOIST_ROBE_MAX_SHIELD = 200;
+    public static final double DEMON_HEART_CHARGE_MULTIPLIER = 1.30;
+    public static final double DEMON_HEART_KATANA_CHARGE_MULTIPLIER = 1.50;
+    public static final double DEMON_HEART_DAMAGE_MULTIPLIER = 1.10;
+    public static final double DEMON_HEART_KATANA_LIFESTEAL = 0.10;
 
     private final String displayName;
     private final String description;
     private final Color primaryColor;
     private final Color glowColor;
+    private final String synergyWeapon;
+    private final String synergyDescription;
 
     Item(String displayName, String description, Color primaryColor, Color glowColor) {
+        this(displayName, description, primaryColor, glowColor, "", "");
+    }
+
+    Item(String displayName, String description, Color primaryColor, Color glowColor,
+         String synergyWeapon, String synergyDescription) {
         this.displayName = displayName;
         this.description = description;
         this.primaryColor = primaryColor;
         this.glowColor = glowColor;
+        this.synergyWeapon = synergyWeapon;
+        this.synergyDescription = synergyDescription;
     }
 
     public String displayName() {
@@ -89,5 +141,13 @@ public enum Item {
 
     public Color glowColor() {
         return glowColor;
+    }
+
+    public String synergyWeapon() {
+        return synergyWeapon;
+    }
+
+    public String synergyDescription() {
+        return synergyDescription;
     }
 }

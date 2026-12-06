@@ -136,6 +136,57 @@ public final class ItemBadgeRenderer {
                     g.fillRect(cx - 2, cy - bh / 2, 4, 2);
                     g.drawRoundRect(cx - bw / 2, cy - bh / 2 + 2, bw, bh - 2, 3, 3);
                 }
+                case GOLDEN_HEADBAND -> {
+                    g.setColor(primary);
+                    g.setStroke(new BasicStroke(2.0f));
+                    g.drawArc(cx - r + 2, cy - r + 3, size - 4, size - 5, 200, 320);
+                    g.setColor(glow);
+                    g.drawArc(cx - r + 3, cy - r + 4, size - 6, size - 7, 220, 140);
+                    g.fillOval(cx - 2, cy - r + 1, 4, 4);
+                }
+                case RED_HARE -> {
+                    Polygon head = new Polygon(
+                            new int[]{cx - r + 2, cx, cx + r - 1, cx + r - 2, cx + 1, cx - 1, cx - r + 2},
+                            new int[]{cy + r - 2, cy - r + 1, cy - r + 3, cy + 1, cy + 1, cy + r - 2, cy + r - 2},
+                            7
+                    );
+                    g.setColor(primary);
+                    g.fillPolygon(head);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.4f));
+                    g.drawLine(cx - r + 1, cy - r + 2, cx - 1, cy - r);
+                    g.fillOval(cx + 2, cy - 3, 2, 2);
+                }
+                case DAOIST_ROBE -> {
+                    Polygon robe = new Polygon(
+                            new int[]{cx - 3, cx + 3, cx + r - 1, cx + r - 2, cx - r + 2, cx - r + 1},
+                            new int[]{cy - r + 1, cy - r + 1, cy - 2, cy + r - 1, cy + r - 1, cy - 2},
+                            6
+                    );
+                    g.setColor(primary);
+                    g.fillPolygon(robe);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.4f));
+                    g.drawLine(cx - 3, cy - r + 2, cx, cy + 2);
+                    g.drawLine(cx + 3, cy - r + 2, cx, cy + 2);
+                    g.drawLine(cx, cy + 2, cx, cy + r - 1);
+                }
+                case DEMON_HEART -> {
+                    g.setColor(primary);
+                    int hs = Math.max(3, r / 2);
+                    g.fillOval(cx - hs - 1, cy - hs + 1, hs + 2, hs + 2);
+                    g.fillOval(cx - 1, cy - hs + 1, hs + 2, hs + 2);
+                    Polygon tip = new Polygon(
+                            new int[]{cx - hs - 1, cx + hs + 1, cx},
+                            new int[]{cy + 1, cy + 1, cy + r},
+                            3
+                    );
+                    g.fillPolygon(tip);
+                    g.setColor(glow);
+                    g.setStroke(new BasicStroke(1.4f));
+                    g.drawLine(cx - hs, cy - hs, cx - hs - 2, cy - r + 1);
+                    g.drawLine(cx + hs, cy - hs, cx + hs + 2, cy - r + 1);
+                }
             }
         } finally {
             g.setRenderingHints(oldHints);

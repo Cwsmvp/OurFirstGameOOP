@@ -152,6 +152,7 @@ public final class Katana extends Weapon {
     private boolean ultimateBurstStarted,ultimateBurstDamageDone;
 
     @Override public String name(){return data.getProperty("weapon.name","Sakura Katana");}
+    @Override public BufferedImage icon(){return blade;}
     @Override public List<Skill> skills(){return skills;}
     @Override public double energy(){return energy;}
     @Override public double maxEnergy(){return n("ultimate.energy.max",100);}

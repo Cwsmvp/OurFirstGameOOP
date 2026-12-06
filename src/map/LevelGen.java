@@ -133,8 +133,33 @@ final class LevelGen {
             add(cells, bxy[0], bxy[1], "boss", bc.get(0));
             List<Room> normals = new ArrayList<>();
             for (Room r : rooms) {
-                if (!is(r, "lobby") && !is(r, "boss")) {
+                if (!is(r, "lobby") && !is(r, "boss") && !is(r, "event")) {
                     normals.add(r);
+                }
+            }
+            List<Room> eventParents = new ArrayList<>();
+            for (Room r : normals) {
+                if (!free(cells, r).isEmpty()) {
+                    eventParents.add(r);
+                }
+            }
+            if (eventParents.isEmpty()) {
+                continue;
+            }
+            Room ep1 = gp(eventParents);
+            int[] exy1 = gp(free(cells, ep1));
+            addEventRoom(cells, exy1[0], exy1[1], ep1);
+            if (g() < 0.10) {
+                eventParents.clear();
+                for (Room r : normals) {
+                    if (!free(cells, r).isEmpty()) {
+                        eventParents.add(r);
+                    }
+                }
+                if (!eventParents.isEmpty()) {
+                    Room ep2 = gp(eventParents);
+                    int[] exy2 = gp(free(cells, ep2));
+                    addEventRoom(cells, exy2[0], exy2[1], ep2);
                 }
             }
             List<int[]> pairs = new ArrayList<>();
@@ -159,6 +184,20 @@ final class LevelGen {
             }
         }
         return false;
+    }
+
+    private void addEventRoom(Room[][] cells, int cx, int cy, Room parent) {
+        add(cells, cx, cy, "event", parent);
+        Room er = rooms.get(rooms.size() - 1);
+        Room.EventVariant[] pool = (li == 4)
+                ? new Room.EventVariant[]{
+                        Room.EventVariant.TREASURE,
+                        Room.EventVariant.SACRIFICE,
+                        Room.EventVariant.SUPPLY,
+                        Room.EventVariant.TAMING
+                }
+                : Room.EventVariant.values();
+        er.eventVariant = pool[(int) (g() * pool.length)];
     }
 
     private void add(Room[][] cells, int cx, int cy, String type, Room parent) {
@@ -193,6 +232,7 @@ final class LevelGen {
             case "medium": return new int[]{24, 18};
             case "large": return new int[]{28, 21};
             case "boss": return new int[]{36, 26};
+            case "event": return new int[]{18, 14};
             default: return new int[]{15, 12};
         }
     }
@@ -219,7 +259,7 @@ final class LevelGen {
             r.y0 = 2 + r.cy * CH + ((CH - r.h) >> 1);
             r.ccx = (r.x0 + r.w / 2.0) * T;
             r.ccy = (r.y0 + r.h / 2.0) * T;
-            boolean safe = is(r, "lobby");
+            boolean safe = is(r, "lobby") || is(r, "event");
             r.fs = safe ? "mosaic" : is(r, "boss") ? "tile" : gp("tile", "tile", "slab", "mosaic", "brick");
             r.state = safe ? "safe" : "idle";
             r.seen = is(r, "lobby");
@@ -629,7 +669,7 @@ final class LevelGen {
 
     private void carveRooms() {
         for (Room r : rooms) {
-            if (is(r, "lobby") || (is(r, "boss") && li == 2)) {
+            if (is(r, "lobby") || is(r, "event") || (is(r, "boss") && li == 2)) {
                 continue;
             }
             cr = r;
@@ -1713,7 +1753,7 @@ final class LevelGen {
         }
         L.normalCount = 0;
         for (Room r : rooms) {
-            if (!is(r, "lobby") && !is(r, "boss")) {
+            if (!is(r, "lobby") && !is(r, "boss") && !is(r, "event")) {
                 L.normalCount++;
             }
         }

@@ -4,6 +4,7 @@ import entity.combat.Wielder;
 import entity.combat.CombatContext;
 import entity.skill.Skill;
 import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.util.List;
 
 /** Independent combat actor. It receives a read-only view of its wielder. */
@@ -26,6 +27,7 @@ public abstract class Weapon {
     public void onDamageDealt(double amount) { }
     public void setBasicAttackHeld(boolean held) { }
     public boolean canSwitchWeapon() { return true; }
+    public BufferedImage icon() { return null; }
     public void setEnergyGainMultiplier(double multiplier) { energyGainMultiplier = Math.max(0.1, multiplier); }
     protected final double scaleEnergyGain(double amount) { return Math.max(0, amount) * energyGainMultiplier; }
 }

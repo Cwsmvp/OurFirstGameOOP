@@ -21,6 +21,7 @@ public final class CombatContext {
     private final BiConsumer<Double, Double> slowMotion;
     private double cameraX, cameraY;
     private double damageMultiplier = 1.0;
+    private boolean brushExecuteUltimate;
     private Terrain terrain;
     private final List<ExtraEntity> extraEntities = new ArrayList<>();
 
@@ -86,6 +87,8 @@ public final class CombatContext {
     public void setCamera(double x, double y) { cameraX = x; cameraY = y; }
     public void setDamageMultiplier(double multiplier) { damageMultiplier = Math.max(0.1, multiplier); }
     public double damageMultiplier() { return damageMultiplier; }
+    public void setBrushExecuteUltimate(boolean enabled) { brushExecuteUltimate = enabled; }
+    public boolean brushExecuteUltimate() { return brushExecuteUltimate; }
     public double worldX(double screenX) { return screenX + cameraX; }
     public double worldY(double screenY) { return screenY + cameraY; }
     public double cameraX() { return cameraX; }
