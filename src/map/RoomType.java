@@ -7,7 +7,8 @@ public enum RoomType {
     MEDIUM("medium"),
     LARGE("large"),
     BOSS("boss"),
-    EVENT("event");
+    EVENT("event"),
+    SHOP("shop");
 
     private final String id;
 

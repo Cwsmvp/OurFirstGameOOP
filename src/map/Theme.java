@@ -82,4 +82,13 @@ final class Theme {
             "#1c1416", "#D1263A", "#3a0c10",
             new String[]{"#3a221e", "#351f1b", "#41271f", "#1a0c0a", "#502f27", "#2a1612", "#94441e", "#a14d23", "#883c1a", "#cf6e34", "#40180a", "#702e12", "#190a06", "#c47a44", "#eaa464", "#86461e", "#110504"}),
     };
+
+    static final Theme TUTORIAL_VILLAGE = new Theme(
+            "Ngôi làng đồng cỏ", "Xanh đồng cỏ", "#FFE699", .20,
+            new String[]{"bush", "flowers", "rocks", "crate", "barrel"},
+            "#6b4728", "#C89A54", "#3d6e35",
+            new String[]{"#4e8d44", "#47833e", "#57984c", "#244a20", "#71b462", "#376a30",
+                    "#7a5230", "#875c37", "#6d4829", "#a47348", "#3d2512", "#55361c",
+                    "#2c1a0c", "#b58254", "#d6a474", "#6e4826", "#1a0e05"}
+    );
 }

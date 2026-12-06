@@ -91,24 +91,29 @@ public final class MapIntegrationCheck {
                     states.keyPressed(KeyEvent.VK_ESCAPE);
                     ((WeaponManager) field(play, "weaponManager")).select(1);
                 }
-                killMonsters(game);
-                play.update(1.0 / 60);
+                for (int w = 0; w < entity.MonsterCatalog.WAVES; w++) {
+                    killMonsters(game);
+                    play.update(1.0 / 60);
+                }
                 require(room.isCleared(), "The room must clear after its monsters die");
                 require(!room.isLocked(), "Defeating the room's monsters must release its exits");
             }
             require(boss != null, "Every level needs a boss room");
             enterRoom(game, play, boss);
-            int phases = level == GameMap.LEVELS - 1 ? 3 : 1;
+            int phases = level == GameMap.LEVELS - 1 ? GameMap.FINAL_BOSS_PHASES : 1;
             for (int phase = 0; phase < phases; phase++) {
                 require(game.getMonsters().stream().anyMatch(Monster::isAlive), "Boss phase must spawn a monster");
-                killMonsters(game);
-                play.update(1.0 / 60);
+                for (int w = 0; w < entity.MonsterCatalog.WAVES; w++) {
+                    killMonsters(game);
+                    play.update(1.0 / 60);
+                }
                 require(boss.isCleared() == (phase == phases - 1), "Boss phases must complete in order");
             }
             require(map.isPortalOpen(), "Defeating the boss must open the portal");
             double portalX = (boss.getTileX() + boss.getTileWidth() / 2.0) * map.getTileSize();
             double portalY = (boss.getTileY() + boss.getTileHeight() / 2.0 - 3) * map.getTileSize();
             warp(player, portalX, portalY);
+            play.keyPressed(KeyEvent.VK_E);
             play.update(1.0 / 60);
             require(game.getMonsters().stream().noneMatch(Monster::isAlive), "A portal must not carry live monsters over");
             System.out.println("Level " + (level + 1) + ": rooms, boss, rendering and portal passed");

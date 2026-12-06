@@ -53,13 +53,17 @@ public final class Room {
         return roomType == RoomType.EVENT;
     }
 
+    public boolean isShop() {
+        return roomType == RoomType.SHOP;
+    }
+
     public EventVariant getEventVariant() {
         return eventVariant;
     }
 
-    /** True for rooms where monsters should appear (every room except lobby and event). */
+    /** True for rooms where monsters should appear (every room except lobby, event and shop). */
     public boolean isCombatRoom() {
-        return roomType != RoomType.LOBBY && roomType != RoomType.EVENT;
+        return roomType != RoomType.LOBBY && roomType != RoomType.EVENT && roomType != RoomType.SHOP;
     }
 
     public int getTileX() {
