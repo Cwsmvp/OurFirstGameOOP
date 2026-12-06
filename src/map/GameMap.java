@@ -30,6 +30,8 @@ import java.util.Random;
 public final class GameMap {
     /** Number of levels (0..4). */
     public static final int LEVELS = 5;
+    /** Level 5 boss room: 4 weakened bosses of levels 1-4, then the final boss (phase indexes 0..4). */
+    public static final int FINAL_BOSS_PHASES = 5;
     /** The signs of {@link #drawStatusIcon}: a spinning swirl with stars (stunned), lightning round the body, a purple drop (poisoned). */
     public static final int ICON_DIZZY = 0, ICON_SHOCK = 1, ICON_POISON = 2;
 
@@ -340,7 +342,7 @@ public final class GameMap {
         return L.portal != null;
     }
 
-    /** For level 5's boss: 0, 1 or 2 phases already done. */
+    /** For level 5's boss: how many phases are already done (0..FINAL_BOSS_PHASES-1). It is the index of the boss to spawn. */
     public int getBossPhase() {
         Room b = boss();
         return b == null ? 0 : b.phase;
@@ -1359,14 +1361,14 @@ public final class GameMap {
 
     /**
      * The monsters of the active room are all dead: open its doors. Item drops belong to the item team: use {@link MapHooks#onRoomCleared}.
-     * The level 5 boss needs this 3 times (one call per boss phase).
+     * The level 5 boss needs this {@link #FINAL_BOSS_PHASES} times (one call per boss phase).
      */
     public void clearRoom() {
         Room cr = getActiveRoom();
         if (cr == null) {
             return;
         }
-        if (cr.isBoss() && li == 4 && cr.phase < 2) {
+        if (cr.isBoss() && li == 4 && cr.phase < FINAL_BOSS_PHASES - 1) {
             cr.phase++;
             List<Prop> ps = new ArrayList<>();
             for (Prop p : L.props) {
@@ -1629,7 +1631,7 @@ public final class GameMap {
             }
         }
         if (active != null && active.isBoss() && active.phase > 0) {
-            int band = active.phase * 2;
+            int band = Math.min(active.phase, 2) * 2; // lava ring stops growing after phase 3
             if (ptx < active.x0 + band || ptx > active.x0 + active.w - 1 - band || pty < active.y0 + band || pty > active.y0 + active.h - 1 - band) {
                 hazard(1, "lava");
             }
@@ -1839,7 +1841,7 @@ public final class GameMap {
         }
         Room active = getActiveRoom();
         if (li == 4 && active != null && active.isBoss() && active.phase > 0) {
-            int band = active.phase * 2;
+            int band = Math.min(active.phase, 2) * 2; // lava ring stops growing after phase 3
             for (int y = active.y0; y < active.y0 + active.h; y++) {
                 for (int x = active.x0; x < active.x0 + active.w; x++) {
                     boolean in = x < active.x0 + band || x > active.x0 + active.w - 1 - band || y < active.y0 + band || y > active.y0 + active.h - 1 - band;

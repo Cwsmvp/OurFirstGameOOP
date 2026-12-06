@@ -24,6 +24,8 @@ public class Player {
     private static final int FRAME_SIZE = 32;
     private static final int FRAME_COUNT = 4;
     private static final double ANIMATION_SECONDS = 0.2;
+    /** He so phong to hinh nhan vat (1.5 = to hon 1.5 lan so voi truoc). Chi doi hinh, khong doi va cham. */
+    private static final double DRAW_SCALE = 1.5;
     private static final double WALK_SPEED = 4;
     private static final double RUN_SPEED = 6;
 
@@ -379,17 +381,20 @@ public class Player {
     // ===== Vẽ khiên và nhân vật =====
     public void draw(Graphics2D graphics) {
         int tileSize = GamePanel.TILE_SIZE;
-        int drawSize = tileSize + 36;
-        int drawOffset = (drawSize - tileSize) / 2;
-
-        int drawX = (int) Math.round(x) - drawOffset;
-        int drawY = (int) Math.round(y) - drawOffset;
+        int baseSize = tileSize + 36;
+        int baseOffset = (baseSize - tileSize) / 2;
+        int drawSize = (int) Math.round(baseSize * DRAW_SCALE);
 
         int centerX =
                 (int) Math.round(x + tileSize / 2.0);
 
-        int centerY =
-                (int) Math.round(y + tileSize / 2.0);
+        // Phong to quanh chan: day sprite giu nguyen vi tri nhu truoc khi phong to
+        int feetY = (int) Math.round(y) - baseOffset + baseSize;
+        int drawX = centerX - drawSize / 2;
+        int drawY = feetY - drawSize;
+
+        // Tam than nhan vat (khien va hao quang can giua theo day)
+        int centerY = drawY + drawSize / 2;
 
         // 1. Vẽ khiên trước để nhân vật nằm bên trong
         if (shield > 0 && shieldImage != null) {

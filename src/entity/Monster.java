@@ -1520,12 +1520,19 @@ public class Monster implements CombatTarget {
     }
 
     public final void drawHealthBarOverlay(Graphics2D g2) {
+        drawHealthBarOverlay(g2, 1.0);
+    }
+
+    /** visualScale: quai dang duoc ve phong to quanh chan bao nhieu lan, thanh mau duoc nang len tuong ung. */
+    public final void drawHealthBarOverlay(Graphics2D g2, double visualScale) {
         if (!isAlive() || encounterBoss) return;
 
         int barHeight = Math.max(9, healthBarWidth * (724 / 3) / 2172);
         int centerX = (int) Math.round(x());
         int barX = centerX - healthBarWidth / 2;
         int barY = getHealthBarY(barHeight);
+        double feetY = y + GamePanel.TILE_SIZE;
+        barY = (int) Math.round(feetY - (feetY - barY) * visualScale);
         MonsterHealthBar.draw(g2, barX, barY, healthBarWidth, hp / (double) maxHp);
     }
 
