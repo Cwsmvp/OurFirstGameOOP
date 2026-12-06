@@ -1332,7 +1332,7 @@ public final class MapInteractionManager {
                 drops.add(new LootDrop(chest.x, chest.y, dt));
             }
             if (!chest.isBossChest) {
-                spawnGoldCoins(chest.x, chest.y, 10 + RND.nextInt(11), 3);
+                spawnGoldCoins(chest.x, chest.y, 5 + RND.nextInt(6), 2);
             }
             return true;
         }
@@ -1519,11 +1519,11 @@ public final class MapInteractionManager {
 
     public void onMonsterKilled(double x, double y, boolean isBoss) {
         if (isBoss) {
-            int totalGold = 50 + RND.nextInt(11);
-            spawnGoldCoins(x, y, totalGold, 6);
+            int totalGold = 20 + RND.nextInt(11);
+            spawnGoldCoins(x, y, totalGold, 4);
         } else {
-            int totalGold = 5 + RND.nextInt(6);
-            spawnGoldCoins(x, y, totalGold, 2);
+            int totalGold = 1 + RND.nextInt(3);
+            spawnGoldCoins(x, y, totalGold, 1);
         }
     }
 
