@@ -1,5 +1,11 @@
 package item;
 
+import entity.weapons.Brush;
+import entity.weapons.GuanDao;
+import entity.weapons.Katana;
+import entity.weapons.RuyiStaff;
+import entity.weapons.Weapon;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -98,22 +104,114 @@ public final class ItemInventory {
     }
 
     public double getMoveSpeedMultiplier() {
-        int c = count(Item.WIND_BOOTS);
-        return c <= 0 ? 1.0 : Math.pow(Item.WIND_BOOTS_MOVE_SPEED_MULTIPLIER, c);
+        return getMoveSpeedMultiplier(null);
+    }
+
+    public double getMoveSpeedMultiplier(Weapon currentWeapon) {
+        double mult = 1.0;
+        int boots = count(Item.WIND_BOOTS);
+        if (boots > 0) mult *= Math.pow(Item.WIND_BOOTS_MOVE_SPEED_MULTIPLIER, boots);
+        int headband = count(Item.GOLDEN_HEADBAND);
+        if (headband > 0 && !(currentWeapon instanceof RuyiStaff)) {
+            mult *= Math.pow(Item.GOLDEN_HEADBAND_SPEED_MULTIPLIER, headband);
+        }
+        int hare = count(Item.RED_HARE);
+        if (hare > 0) mult *= Math.pow(Item.RED_HARE_SPEED_MULTIPLIER, hare);
+        return mult;
     }
 
     public double getDamageDealtMultiplier() {
-        int c = count(Item.BERSERKER_HELM);
-        return c <= 0 ? 1.0 : Math.pow(Item.BERSERKER_DAMAGE_MULTIPLIER, c);
+        return getDamageDealtMultiplier(null);
+    }
+
+    public double getDamageDealtMultiplier(Weapon currentWeapon) {
+        double mult = 1.0;
+        int helm = count(Item.BERSERKER_HELM);
+        if (helm > 0) mult *= Math.pow(Item.BERSERKER_DAMAGE_MULTIPLIER, helm);
+        int headband = count(Item.GOLDEN_HEADBAND);
+        if (headband > 0 && !(currentWeapon instanceof RuyiStaff)) {
+            mult *= Math.pow(Item.GOLDEN_HEADBAND_DAMAGE_MULTIPLIER, headband);
+        }
+        int hare = count(Item.RED_HARE);
+        if (hare > 0 && currentWeapon instanceof GuanDao) {
+            mult *= Math.pow(Item.RED_HARE_GUANDAO_DAMAGE_MULTIPLIER, hare);
+        }
+        int heart = count(Item.DEMON_HEART);
+        if (heart > 0) {
+            mult *= Math.pow(Item.DEMON_HEART_DAMAGE_MULTIPLIER, heart);
+        }
+        return mult;
     }
 
     public double getIncomingDamageMultiplier() {
-        int c = count(Item.BERSERKER_HELM);
-        return c <= 0 ? 1.0 : Math.pow(Item.BERSERKER_DAMAGE_MULTIPLIER, c);
+        return getIncomingDamageMultiplier(null);
+    }
+
+    public double getIncomingDamageMultiplier(Weapon currentWeapon) {
+        double mult = 1.0;
+        int helm = count(Item.BERSERKER_HELM);
+        if (helm > 0) mult *= Math.pow(Item.BERSERKER_DAMAGE_MULTIPLIER, helm);
+        int headband = count(Item.GOLDEN_HEADBAND);
+        if (headband > 0) mult *= Math.pow(Item.GOLDEN_HEADBAND_INCOMING_MULTIPLIER, headband);
+        int hare = count(Item.RED_HARE);
+        if (hare > 0 && currentWeapon instanceof GuanDao) {
+            mult *= Math.pow(Item.RED_HARE_GUANDAO_INCOMING_MULTIPLIER, hare);
+        }
+        return mult;
     }
 
     public double getUltiChargeMultiplier() {
-        int c = count(Item.BATTERY);
-        return c <= 0 ? 1.0 : Math.pow(Item.BATTERY_CHARGE_MULTIPLIER, c);
+        return getUltiChargeMultiplier(null);
+    }
+
+    public double getUltiChargeMultiplier(Weapon currentWeapon) {
+        double mult = 1.0;
+        int battery = count(Item.BATTERY);
+        if (battery > 0) mult *= Math.pow(Item.BATTERY_CHARGE_MULTIPLIER, battery);
+        int heart = count(Item.DEMON_HEART);
+        if (heart > 0) {
+            double perStack = (currentWeapon instanceof Katana)
+                    ? Item.DEMON_HEART_KATANA_CHARGE_MULTIPLIER
+                    : Item.DEMON_HEART_CHARGE_MULTIPLIER;
+            mult *= Math.pow(perStack, heart);
+        }
+        return mult;
+    }
+
+    public boolean hasEnvironmentalDamageImmunity() {
+        return has(Item.RED_HARE);
+    }
+
+    public int getMaxShieldOverride(int baseMaxShield) {
+        return has(Item.DAOIST_ROBE) ? Math.max(baseMaxShield, Item.DAOIST_ROBE_MAX_SHIELD) : baseMaxShield;
+    }
+
+    public boolean hasRuyiClone(Weapon currentWeapon) {
+        return has(Item.GOLDEN_HEADBAND) && currentWeapon instanceof RuyiStaff;
+    }
+
+    public boolean hasBrushExecute(Weapon currentWeapon) {
+        return has(Item.DAOIST_ROBE) && currentWeapon instanceof Brush;
+    }
+
+    public double getDemonHeartLifesteal(Weapon currentWeapon) {
+        return (has(Item.DEMON_HEART) && currentWeapon instanceof Katana)
+                ? Item.DEMON_HEART_KATANA_LIFESTEAL
+                : 0.0;
+    }
+
+    public int getDemonHeartExtraMonsters(Weapon currentWeapon) {
+        if (!has(Item.DEMON_HEART)) return 0;
+        return (currentWeapon instanceof Katana) ? 4 : 2;
+    }
+
+    public double getDemonHeartMonsterDamageMultiplier(Weapon currentWeapon) {
+        if (!has(Item.DEMON_HEART)) return 1.0;
+        return (currentWeapon instanceof Katana) ? 1.30 : 1.15;
+    }
+
+    public double getDemonHeartMonsterHpMultiplier(Weapon currentWeapon) {
+        if (!has(Item.DEMON_HEART)) return 1.0;
+        return (currentWeapon instanceof Katana) ? 1.50 : 1.30;
     }
 }

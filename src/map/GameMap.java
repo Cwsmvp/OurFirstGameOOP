@@ -35,7 +35,7 @@ public final class GameMap {
 
     private static final double T = Level.T;
     private static final String[] TYPE_VN = {"lobby", "Sảnh", "small", "Phòng nhỏ", "medium", "Phòng vừa", "large", "Phòng lớn",
-        "boss", "Phòng boss"};
+        "boss", "Phòng boss", "event", "Phòng Event"};
 
     private final int tileSize;
     private final double s;
@@ -119,6 +119,15 @@ public final class GameMap {
         loadLevel(level);
         msg("Chuyển nhanh đến Màn " + (level + 1) + ": " + getLevelName());
         hooks.onLevelChange(level);
+    }
+
+    /** Advances immediately to the next level (used by Boss Portal and Event Portal). */
+    public boolean advanceToNextLevel() {
+        if (li >= LEVELS - 1) return false;
+        loadLevel(li + 1);
+        msg("Màn " + (li + 1) + ": " + L.th.name);
+        hooks.onLevelChange(li);
+        return true;
     }
 
     /** Load level 0..4 with a given seed. The player should then be moved to {@link #getSpawnX()}, {@link #getSpawnY()}. */
@@ -1418,10 +1427,6 @@ public final class GameMap {
     }
 
     private void enterRoom(Room r) {
-        if (r.isBoss() && L.cleared < L.normalCount) {
-            msg("Hãy dọn hết " + L.normalCount + " phòng thường trước khi vào phòng boss");
-            return;
-        }
         r.state = "combat";
         r.phase = 0;
         r.autoClearT = -1;

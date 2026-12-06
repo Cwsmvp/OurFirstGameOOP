@@ -13,6 +13,8 @@ import entity.combat.Hitbox;
 import entity.combat.StatusEffect;
 import entity.combat.Wielder;
 import entity.combat.EnemyBulletManager;
+import entity.weapons.RuyiClone;
+import entity.weapons.Weapon;
 import entity.weapons.WeaponManager;
 import item.ItemInventory;
 
@@ -42,9 +44,11 @@ public class PlayState extends GameState {
             Comparator.comparingDouble(CombatContext.ExtraEntity::sortY);
     private final List<CombatTarget> combatTargets = new ArrayList<>();
     private final List<Monster> monsterDrawOrder = new ArrayList<>();
+    private final List<Monster> tamedAllies = new ArrayList<>();
     private final EffectManager effects = new EffectManager();
     private final CombatHud hud = new CombatHud();
     private final WeaponManager weaponManager;
+    private final RuyiClone ruyiClone = new RuyiClone();
     private final GameMap gameMap;
     private final MapInteractionManager mapInteraction = new MapInteractionManager();
     private final Map<Room, List<Monster>> roomMonsters = new HashMap<>();
@@ -87,6 +91,17 @@ public class PlayState extends GameState {
             mapMessage = "Nhận được vật phẩm " + item.displayName() + " — " + item.description();
             messageSeconds = 4.5;
         });
+        mapInteraction.setMessageListener(this::showMapMessage);
+        mapInteraction.setTameSummonListener(pos -> {
+            Player player = gsm.gp.getPlayer();
+            if (player == null) return;
+            Monster ally = MonsterCatalog.createEncounter(gameMap.getLevel(), false, 0, gsm.gp, player,
+                    (int) Math.round(pos[0] - GamePanel.TILE_SIZE / 2.0),
+                    (int) Math.round(pos[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+            ally.setAlly(true);
+            tamedAllies.add(ally);
+            showMapMessage("Đã thuần hóa quái đồng minh đi cùng bạn trong màn này!");
+        });
         mapInteraction.onLevelChange(gameMap.getLevel(), gameMap);
         preloadLevelMonsters();
         updateCamera();
@@ -116,12 +131,25 @@ public class PlayState extends GameState {
             @Override public void onRoomEnter(Room room) { spawnRoomMonsters(room); }
             @Override public void onRoomCleared(Room room) {
                 mapInteraction.onRoomCleared(room, gameMap.getTileSize());
+                if (room.isBoss()) {
+                    Weapon dropped = weaponManager.consumeFloorBossDrop(gameMap.getLevel());
+                    if (dropped != null) {
+                        weaponManager.onPause(wielderView, context);
+                        requestSlowMotion(0, 1);
+                        cancelMouseInput();
+                        gsm.changeState(new WeaponChoiceState(
+                                gsm, PlayState.this, weaponManager, dropped, gameMap.getLevel() + 1));
+                    }
+                }
             }
             @Override public void onPropBreak(String kind, double x, double y) {
                 mapInteraction.onPropBreak(kind, x, y);
             }
             @Override public void damagePlayer(int amount, String source) {
-                gsm.gp.getPlayer().takeDamage(amount);
+                Player p = gsm.gp.getPlayer();
+                if (p != null && !p.getItems().hasEnvironmentalDamageImmunity()) {
+                    p.takeDamage(amount);
+                }
             }
             @Override public void damageMonstersInRadius(double x, double y, double radius,
                                                           int amount, String source) {
@@ -162,10 +190,14 @@ public class PlayState extends GameState {
                 }
             }
             @Override public void poisonPlayer(double seconds, String source) {
+                Player p = gsm.gp.getPlayer();
+                if (p != null && p.getItems().hasEnvironmentalDamageImmunity()) return;
                 poisonSeconds = Math.max(poisonSeconds, seconds);
             }
             @Override public void onLevelChange(int level) {
                 weaponManager.onPause(wielderView, context);
+                ruyiClone.reset(gsm.gp.getPlayer());
+                tamedAllies.clear();
                 gsm.gp.getMonsters().clear();
                 roomMonsters.clear();
                 combatTargets.clear();
@@ -250,6 +282,28 @@ public class PlayState extends GameState {
                 index++;
             }
         }
+        Player player = gsm.gp.getPlayer();
+        Weapon currentWeapon = weaponManager.current();
+        if (player != null && !room.isBoss()) {
+            ItemInventory items = player.getItems();
+            int extra = items.getDemonHeartExtraMonsters(currentWeapon);
+            if (extra > 0) {
+                int level = gameMap.getLevel();
+                for (double[] point : gameMap.getSpawnPoints(room, extra)) {
+                    Monster monster = MonsterCatalog.createEncounter(level, false, room.getPhase(), gsm.gp,
+                            player, (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                            (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+                    spawned.add(monster);
+                }
+            }
+            double hpMult = items.getDemonHeartMonsterHpMultiplier(currentWeapon);
+            double dmgMult = items.getDemonHeartMonsterDamageMultiplier(currentWeapon);
+            if (hpMult > 1.0 || dmgMult > 1.0) {
+                for (Monster monster : spawned) {
+                    monster.applyDemonHeartBuff(hpMult, dmgMult);
+                }
+            }
+        }
         for (Monster monster : spawned) {
             monster.alertPlayer();
             gsm.gp.getMonsters().add(monster);
@@ -298,6 +352,11 @@ public class PlayState extends GameState {
             mapMessage = "F5: Không có quái vật nào trong phòng!";
         }
         messageSeconds = 2.5;
+    }
+
+    public void showMapMessage(String text) {
+        mapMessage = text;
+        messageSeconds = 4.0;
     }
 
     private void jumpToLevel(int targetLevel) {
@@ -358,12 +417,18 @@ public class PlayState extends GameState {
         else shakeStrength = 0;
         shakePhase += simulationDelta;
         if (player != null && player.hp > 0) {
+            Weapon currentWeapon = weaponManager.current();
+            player.setActiveWeapon(currentWeapon);
             ItemInventory items = player.getItems();
-            context.setDamageMultiplier(items.getDamageDealtMultiplier());
+            if (items.hasEnvironmentalDamageImmunity()) {
+                poisonSeconds = 0;
+            }
+            context.setDamageMultiplier(items.getDamageDealtMultiplier(currentWeapon));
+            context.setBrushExecuteUltimate(items.hasBrushExecute(currentWeapon));
             weaponManager.applyItemModifiers(
                     items.getCooldownScale(),
                     items.getBasicAttackSpeedMultiplier(),
-                    items.getUltiChargeMultiplier()
+                    items.getUltiChargeMultiplier(currentWeapon)
             );
             if (mapInteraction.isBerserkActive()) {
                 player.setIncomingDamageReduction(0.50);
@@ -384,9 +449,17 @@ public class PlayState extends GameState {
         updateCamera();
         // Cập nhật quái vật (khi pause, hàm này không được gọi nên quái đứng yên)
         gsm.gp.updateMonsters();
+        for (Monster ally : tamedAllies) {
+            ally.updateAsAlly(simulationDelta, gsm.gp.getMonsters());
+        }
         EnemyBulletManager.update(simulationDelta, player, gameMap, effects);
         refreshCombatTargets();
         if (player != null && !playerStunned()) weaponManager.update(simulationDelta,wielderView,context);
+        if (player != null && player.getItems().hasRuyiClone(weaponManager.current())) {
+            ruyiClone.update(simulationDelta, player, weaponManager.current(), context);
+        } else {
+            ruyiClone.deactivate();
+        }
         updateRoomProgress();
         updateCamera();
         context.update(simulationDelta);
@@ -424,6 +497,14 @@ public class PlayState extends GameState {
 
                 // 2. GROUND_FX: ground shadows, telegraphs and weapon ground effects.
                 weaponManager.drawUnder(world,wielderView,context);
+                ruyiClone.draw(world);
+                for (Monster ally : tamedAllies) {
+                    if (ally.isAlive()) {
+                        world.setColor(new Color(80, 235, 210, 120));
+                        world.fillOval((int) Math.round(ally.feetX() - 16), (int) Math.round(ally.feetY() - 6), 32, 12);
+                        drawMonster(world, ally);
+                    }
+                }
                 mapInteraction.draw(world, player.getX() + GamePanel.TILE_SIZE / 2.0, player.getY() + GamePanel.TILE_SIZE / 2.0);
 
                 // 3. ENTITY: interleave player, monsters and extra weapon entities by their feet Y.
@@ -509,7 +590,7 @@ public class PlayState extends GameState {
         }
         // 8. HUD: screen-space, drawn after all camera-space layers.
         drawBossHealthBar(g2);
-        if (player != null) hud.draw(g2, weaponManager.current(), player);
+        if (player != null) hud.draw(g2, weaponManager, player);
 
         // --- Minimap: square 220×220, top-right corner ---
         final int MM_SIZE = 220;
@@ -654,7 +735,14 @@ public class PlayState extends GameState {
         g2.fillRect(lx, legY - 9, 10, 10);
         g2.setColor(new Color(230, 230, 240));
         g2.drawString("Phòng Boss", lx + 14, legY);
-        lx += 85;
+        lx += 82;
+
+        // Event
+        g2.setColor(new Color(255, 215, 0));
+        g2.fillRect(lx, legY - 9, 10, 10);
+        g2.setColor(new Color(230, 230, 240));
+        g2.drawString("Event", lx + 14, legY);
+        lx += 55;
 
         // Player
         g2.setColor(new Color(60, 210, 255));
@@ -730,6 +818,10 @@ public class PlayState extends GameState {
             return;
         }
         if (k == KeyEvent.VK_ESCAPE) {
+            if (hud.hasSelectedItem()) {
+                hud.clearSelectedItem();
+                return;
+            }
             if (showLargeMap) {
                 showLargeMap = false;
                 return;
@@ -761,7 +853,7 @@ public class PlayState extends GameState {
             messageSeconds = 2.5;
         } else if(k==KeyEvent.VK_F5){
             debugKillRoomMonsters();
-        } else if(k>=KeyEvent.VK_1&&k<=KeyEvent.VK_7){weaponManager.select(k-KeyEvent.VK_0);
+        } else if(k>=KeyEvent.VK_1&&k<=KeyEvent.VK_3){weaponManager.selectEquipped(k-KeyEvent.VK_0);
         }
     }
 
@@ -770,11 +862,20 @@ public class PlayState extends GameState {
     }
 
     @Override public void mouseMoved(int x,int y){aimX=x;aimY=y;selectCombatTarget();}
-    @Override public void mousePressed(int x,int y){if(finished||playerStunned()||showLargeMap)return;aimX=x;aimY=y;selectCombatTarget();weaponManager.setBasicAttackHeld(true);weaponManager.cast(0,wielderView);}
+    @Override public void mousePressed(int x,int y){if(finished||showLargeMap)return;if(hud.handleClick(x,y))return;if(playerStunned())return;aimX=x;aimY=y;selectCombatTarget();weaponManager.setBasicAttackHeld(true);weaponManager.cast(0,wielderView);}
     @Override public void mouseReleased(int x,int y){aimX=x;aimY=y;weaponManager.setBasicAttackHeld(false);}
     @Override public void cancelMouseInput(){weaponManager.setBasicAttackHeld(false);}
 
-    private void onWeaponDamage(double amount){weaponManager.current().onDamageDealt(amount);}
+    private void onWeaponDamage(double amount){
+        weaponManager.current().onDamageDealt(amount);
+        Player player = gsm.gp.getPlayer();
+        if (player != null && amount > 0) {
+            double lifesteal = player.getItems().getDemonHeartLifesteal(weaponManager.current());
+            if (lifesteal > 0) {
+                player.heal(Math.max(1, (int) Math.round(amount * lifesteal)));
+            }
+        }
+    }
     private void refreshCombatTargets(){
         combatTargets.clear();
         for(Monster monster:gsm.gp.getMonsters())if(monster.isAlive())combatTargets.add(monster);

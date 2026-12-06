@@ -40,6 +40,7 @@ public class Monster implements CombatTarget {
 
     // Sát thương cơ bản
     protected int attackDamage;
+    private double bulletDamageScale = 1.0;
     private boolean encounterBoss;
 
     // Thời gian hồi chiêu (ms thời gian GAME, không tính lúc pause)
@@ -73,6 +74,8 @@ public class Monster implements CombatTarget {
     private boolean bulletHellCharging = false;
     private int encounterStage = 0;
     private boolean isBossMonster = false;
+    private boolean ally = false;
+    private double allyAttackTimer = 0;
 
     // Lấy "thời gian hiện tại" của game. Class con hãy dùng now()
     // thay cho System.currentTimeMillis().
@@ -285,6 +288,7 @@ public class Monster implements CombatTarget {
     // =====================================
 
     public void update() {
+        if (ally) return;
 
         // Đang pause: đồng hồ không chạy, mọi bộ đếm đứng yên
         if (isGamePaused()) {
@@ -1037,6 +1041,75 @@ public class Monster implements CombatTarget {
         return encounterBoss;
     }
 
+    public void setAlly(boolean ally) {
+        this.ally = ally;
+        if (ally) {
+            this.encounterBoss = false;
+            this.isBossMonster = false;
+            this.bulletHellCharging = false;
+            this.state = MonsterState.IDLE;
+        }
+    }
+
+    public boolean isAlly() {
+        return ally;
+    }
+
+    public void updateAsAlly(double dt, java.util.List<Monster> enemies) {
+        if (!isAlive() || !ally) return;
+        allyAttackTimer = Math.max(0, allyAttackTimer - dt);
+        Monster nearest = null;
+        double bestDist = Double.POSITIVE_INFINITY;
+        if (enemies != null) {
+            for (Monster m : enemies) {
+                if (m == null || m == this || m.isAlly() || !m.isAlive()) continue;
+                double d = Math.hypot(m.feetX() - feetX(), m.feetY() - feetY());
+                if (d < bestDist) {
+                    bestDist = d;
+                    nearest = m;
+                }
+            }
+        }
+        double targetX;
+        double targetY;
+        boolean hasEnemy = nearest != null;
+        if (hasEnemy) {
+            targetX = nearest.feetX();
+            targetY = nearest.feetY();
+        } else if (player != null) {
+            targetX = player.getX() + GamePanel.TILE_SIZE / 2.0;
+            targetY = player.getY() + GamePanel.TILE_SIZE / 2.0;
+        } else {
+            return;
+        }
+
+        double dx = targetX - feetX();
+        double dy = targetY - feetY();
+        double dist = Math.hypot(dx, dy);
+        double stopDist = hasEnemy ? Math.max(28.0, attackRange * 0.75) : 56.0;
+
+        if (dx != 0 || dy != 0) {
+            facingAngle = Math.atan2(dy, dx);
+        }
+
+        if (dist > stopDist) {
+            double moveStep = Math.max(2.2, speed * 1.45) * dt * 60.0;
+            double step = Math.min(dist - stopDist, moveStep);
+            double mx = dx / dist * step;
+            double my = dy / dist * step;
+            tryMove((int) Math.round(mx), (int) Math.round(my));
+            state = MonsterState.CHASE;
+        } else if (!hasEnemy) {
+            state = MonsterState.IDLE;
+        }
+
+        if (hasEnemy && dist <= stopDist + nearest.radius() + 18.0 && allyAttackTimer <= 0) {
+            allyAttackTimer = 0.75;
+            state = MonsterState.ATTACK;
+            nearest.takeDamage(Math.max(8, getCurrentAttackDamage()));
+        }
+    }
+
     /** Applies level progression after construction while preserving each monster's moveset. */
     public void scaleForEncounter(int level, boolean boss, int bossPhase) {
         int stage = Math.max(0, Math.min(4, level));
@@ -1057,6 +1130,17 @@ public class Monster implements CombatTarget {
         double scale = Math.max(1, multiplier);
         maxHp = Math.max(1, (int) Math.round(maxHp * scale));
         hp = Math.max(1, (int) Math.round(hp * scale));
+    }
+
+    public void applyDemonHeartBuff(double hpMultiplier, double damageMultiplier) {
+        if (hpMultiplier > 1.0) {
+            maxHp = Math.max(1, (int) Math.round(maxHp * hpMultiplier));
+            hp = maxHp;
+        }
+        if (damageMultiplier > 1.0) {
+            attackDamage = Math.max(1, (int) Math.round(attackDamage * damageMultiplier));
+            bulletDamageScale *= damageMultiplier;
+        }
     }
 
     public boolean isDead() {
@@ -1514,6 +1598,7 @@ public class Monster implements CombatTarget {
         Color glow = STAGE_GLOW_COLORS[stageIdx];
         int damage = STAGE_BASE_DAMAGES[stageIdx];
         if (isBossMonster) damage = (int) Math.round(damage * 1.2);
+        if (bulletDamageScale != 1.0) damage = Math.max(1, (int) Math.round(damage * bulletDamageScale));
 
         // Phân bổ số lượng chiêu: Màn dễ ít chiêu (3 chiêu), màn khó nhiều chiêu (đủ 5 chiêu)
         // Boss ở MỌI màn đều có đủ cả 5 chiêu!

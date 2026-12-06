@@ -5,8 +5,18 @@ package map;
  * Types: "lobby" (spawn, no monsters), "small", "medium", "large" and "boss".
  */
 public final class Room {
+    public enum EventVariant {
+        TREASURE,
+        SACRIFICE,
+        PORTAL,
+        SUPPLY,
+        TAMING
+    }
+
     final int id;
     final String type;
+    final RoomType roomType;
+    EventVariant eventVariant;
     int cx, cy, depth, parent = -1;
     int x0, y0, w, h;
     double ccx, ccy;
@@ -19,24 +29,37 @@ public final class Room {
     Room(int id, String type) {
         this.id = id;
         this.type = type;
+        this.roomType = RoomType.fromId(type);
     }
 
     public int getId() {
         return id;
     }
 
-    /** "lobby", "small", "medium", "large" or "boss". */
+    /** "lobby", "small", "medium", "large", "boss" or "event". */
     public String getType() {
         return type;
     }
 
-    public boolean isBoss() {
-        return "boss".equals(type);
+    public RoomType getRoomType() {
+        return roomType;
     }
 
-    /** True for rooms where monsters should appear (every room except the lobby). */
+    public boolean isBoss() {
+        return roomType == RoomType.BOSS;
+    }
+
+    public boolean isEvent() {
+        return roomType == RoomType.EVENT;
+    }
+
+    public EventVariant getEventVariant() {
+        return eventVariant;
+    }
+
+    /** True for rooms where monsters should appear (every room except lobby and event). */
     public boolean isCombatRoom() {
-        return !"lobby".equals(type);
+        return roomType != RoomType.LOBBY && roomType != RoomType.EVENT;
     }
 
     public int getTileX() {
