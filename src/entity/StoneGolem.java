@@ -759,12 +759,11 @@ public class StoneGolem extends Monster {
             return;
         }
 
-        int step = Math.max(1, chaseSpeed);
-
-        tryMove(
-                (int) Math.round(dx / distance * step),
-                (int) Math.round(dy / distance * step)
-        );
+        // Dùng cơ chế đuổi của Monster: đi thẳng nếu thông, bị chắn thì tự tìm đường vòng (A*),
+        // và tự gỡ kẹt nếu không nhích được. Không tự tryMove thẳng nên không còn kẹt địa hình.
+        speed = Math.max(1, chaseSpeed);
+        chaseMove(dx, dy, distance);
+        watchStuck();
     }
 
     // Khoảng cách tính từ điểm vụ nổ rơi xuống tới Player (dùng cho đòn cận chiến)
@@ -1294,6 +1293,9 @@ public class StoneGolem extends Monster {
             updateAction(now);
             return;
         }
+
+        // Spawn đè lên vật cản / bị đẩy vào tường thì tự đẩy ra chỗ trống
+        unstickIfEmbedded();
 
         // Đang làm một hành động: đứng yên, không bị ngắt
         // Máu tụt qua mốc thì co lại thành khối đá

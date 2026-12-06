@@ -1,3 +1,4 @@
+
 package entity;
 
 import Main.GamePanel;
@@ -112,10 +113,10 @@ public class Kitsune extends Monster {
     // ==========================================
 
     // Chỉnh kích thước Kitsune tại đây
-    private static final double DRAW_SCALE = 1.0;
+    private static final double DRAW_SCALE = 0.5;
 
     // Chỉnh kích thước cầu lửa tại đây
-    private static final double PROJ_SCALE = 3.0;
+    private static final double PROJ_SCALE = 2.0;
 
     private static final int GROUND_OFFSET = 0;
 
@@ -924,6 +925,6 @@ public class Kitsune extends Monster {
         drawBody(g2);
 
         // Cầu lửa vẽ sau thân Kitsune
-        drawUnscaled(g2, this::drawProjectiles);   // dan o toa do the gioi, khong bi phong theo quai
+        drawProjectiles(g2);
     }
 }
