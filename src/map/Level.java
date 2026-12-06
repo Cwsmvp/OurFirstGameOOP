@@ -86,6 +86,10 @@ final class Level {
     double[] portal;
 
     Level(int li, int W, int H, byte[] tiles, int[] owner, int[] doorOf, int[] corrOf, byte[] vein) {
+        this(li, W, H, tiles, owner, doorOf, corrOf, vein, Theme.ALL[li]);
+    }
+
+    Level(int li, int W, int H, byte[] tiles, int[] owner, int[] doorOf, int[] corrOf, byte[] vein, Theme theme) {
         this.li = li;
         this.W = W;
         this.H = H;
@@ -98,7 +102,7 @@ final class Level {
         lane = new byte[n];
         laneH = new byte[n];
         cwall = new byte[n];
-        th = Theme.ALL[li];
+        th = theme != null ? theme : Theme.ALL[li];
     }
 
     int idx(int x, int y) {

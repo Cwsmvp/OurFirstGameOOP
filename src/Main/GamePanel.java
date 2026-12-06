@@ -96,6 +96,16 @@ public class GamePanel extends JPanel {
         requestFocusInWindow();
     }
 
+    public void startTutorialGame() {
+        player = new Player(keyHandler);
+        gameMap = new GameMap(MAP_TILE_SIZE);
+        gameMap.loadTutorialLevel();
+        placePlayerAtSpawn();
+        monsters.clear();
+        gameStateManager.changeState(new state.PlayState(gameStateManager, true));
+        requestFocusInWindow();
+    }
+
     public String getSelectedMonsterName() {
         return MonsterCatalog.name(selectedMonsterIndex);
     }

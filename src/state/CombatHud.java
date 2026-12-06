@@ -273,6 +273,41 @@ final class CombatHud {
         String energy = weapon == null ? "ULTI  0%"
                 : "ULTI  " + (int) Math.round(energyFraction * 100) + "%";
         drawCenteredText(g, energy, energyX + energyWidth / 2, energyY + 17, SMALL_FONT, WHITE);
+
+        drawGoldCounter(g, player, x + hpWidth + 8, hpY + 5);
+    }
+
+    private void drawGoldCounter(Graphics2D g, Player player, int x, int y) {
+        int gold = player == null ? 0 : player.getGold();
+        Font oldFont = g.getFont();
+        Color oldColor = g.getColor();
+        Font goldFont = new Font(Font.SANS_SERIF, Font.BOLD, 12);
+        g.setFont(goldFont);
+        String text = String.valueOf(gold);
+        int textW = g.getFontMetrics().stringWidth(text);
+        int width = Math.max(70, 32 + textW + 12);
+        int height = 26;
+
+        g.setColor(new Color(14, 12, 18, 205));
+        g.fillRoundRect(x, y, width, height, 8, 8);
+        g.setColor(new Color(235, 190, 65, 220));
+        g.drawRoundRect(x, y, width, height, 8, 8);
+
+        // Coin icon
+        int cx = x + 15;
+        int cy = y + height / 2;
+        g.setColor(new Color(255, 200, 40));
+        g.fillOval(cx - 7, cy - 7, 14, 14);
+        g.setColor(new Color(255, 245, 155));
+        g.drawOval(cx - 7, cy - 7, 14, 14);
+        g.setColor(new Color(175, 115, 15));
+        g.fillRect(cx - 1, cy - 4, 2, 8);
+
+        g.setColor(GOLD);
+        g.drawString(text, x + 28, y + 18);
+
+        g.setFont(oldFont);
+        g.setColor(oldColor);
     }
 
     private void drawBar(Graphics2D g, Rectangle background, Rectangle fill, Rectangle frame,

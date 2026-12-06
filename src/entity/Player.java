@@ -42,6 +42,7 @@ public class Player {
     private final ItemInventory items = new ItemInventory();
     private Weapon activeWeapon;
     private int maxHpPenalty = 0;
+    private int gold = 0;
     private double reviveInvulnSeconds = 0;
     private boolean revivedNoticePending = false;
 
@@ -245,6 +246,23 @@ public class Player {
     public void heal(int amount) {
         if (amount <= 0 || hp <= 0) return;
         hp = Math.min(getMaxHp(), hp + amount);
+    }
+
+    public int getGold() {
+        return gold;
+    }
+
+    public void addGold(int amount) {
+        if (amount > 0) {
+            gold += amount;
+        }
+    }
+
+    public boolean spendGold(int amount) {
+        if (amount <= 0) return true;
+        if (gold < amount) return false;
+        gold -= amount;
+        return true;
     }
 
     /** Grants a random Boss-Chest-exclusive item to the player. */

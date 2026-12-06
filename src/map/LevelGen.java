@@ -48,6 +48,10 @@ final class LevelGen {
         return new LevelGen(li, seed).run();
     }
 
+    static Level generateTutorial() {
+        return new LevelGen(1, 2026L).runTutorial();
+    }
+
     private double g() {
         return rng.next();
     }
@@ -74,7 +78,7 @@ final class LevelGen {
 
     private Level run() {
         buildGraph();
-        layTiles();
+        layTiles(null);
         carveRooms();
         if (li == 2) {
             thinLevel3();
@@ -82,6 +86,24 @@ final class LevelGen {
         finishWalls();
         placeProps();
         return L;
+    }
+
+    private Level runTutorial() {
+        buildTutorialGraph();
+        layTiles(Theme.TUTORIAL_VILLAGE);
+        finishWalls();
+        placeProps();
+        return L;
+    }
+
+    private void buildTutorialGraph() {
+        Room[][] cells = new Room[GW][GH];
+        rooms = new ArrayList<>();
+        edges = new ArrayList<>();
+        add(cells, 0, 1, "lobby", null);
+        add(cells, 1, 1, "small", rooms.get(0));
+        add(cells, 2, 1, "medium", rooms.get(1));
+        add(cells, 3, 1, "boss", rooms.get(2));
     }
 
     // ------------------------------------------------------------------ room graph
@@ -133,7 +155,7 @@ final class LevelGen {
             add(cells, bxy[0], bxy[1], "boss", bc.get(0));
             List<Room> normals = new ArrayList<>();
             for (Room r : rooms) {
-                if (!is(r, "lobby") && !is(r, "boss") && !is(r, "event")) {
+                if (!is(r, "lobby") && !is(r, "boss") && !is(r, "event") && !is(r, "shop")) {
                     normals.add(r);
                 }
             }
@@ -162,6 +184,18 @@ final class LevelGen {
                     addEventRoom(cells, exy2[0], exy2[1], ep2);
                 }
             }
+            List<Room> shopParents = new ArrayList<>();
+            for (Room r : normals) {
+                if (!free(cells, r).isEmpty()) {
+                    shopParents.add(r);
+                }
+            }
+            if (shopParents.isEmpty()) {
+                continue;
+            }
+            Room sp = gp(shopParents);
+            int[] sxy = gp(free(cells, sp));
+            add(cells, sxy[0], sxy[1], "shop", sp);
             List<int[]> pairs = new ArrayList<>();
             for (Room a : normals) {
                 for (Room b : normals) {
@@ -233,11 +267,12 @@ final class LevelGen {
             case "large": return new int[]{28, 21};
             case "boss": return new int[]{36, 26};
             case "event": return new int[]{18, 14};
+            case "shop": return new int[]{20, 16};
             default: return new int[]{15, 12};
         }
     }
 
-    private void layTiles() {
+    private void layTiles(Theme customTheme) {
         W = GW * CW + 4;
         H = GH * CH + 4;
         N = W * H;
@@ -250,7 +285,7 @@ final class LevelGen {
         Arrays.fill(owner, Level.NONE);
         Arrays.fill(doorOf, -1);
         Arrays.fill(corrOf, -1);
-        L = new Level(li, W, H, tiles, owner, doorOf, corrOf, vein);
+        L = new Level(li, W, H, tiles, owner, doorOf, corrOf, vein, customTheme);
         for (Room r : rooms) {
             int[] s = size(r.type);
             r.w = s[0];
@@ -259,7 +294,7 @@ final class LevelGen {
             r.y0 = 2 + r.cy * CH + ((CH - r.h) >> 1);
             r.ccx = (r.x0 + r.w / 2.0) * T;
             r.ccy = (r.y0 + r.h / 2.0) * T;
-            boolean safe = is(r, "lobby") || is(r, "event");
+            boolean safe = is(r, "lobby") || is(r, "event") || is(r, "shop");
             r.fs = safe ? "mosaic" : is(r, "boss") ? "tile" : gp("tile", "tile", "slab", "mosaic", "brick");
             r.state = safe ? "safe" : "idle";
             r.seen = is(r, "lobby");
@@ -669,7 +704,7 @@ final class LevelGen {
 
     private void carveRooms() {
         for (Room r : rooms) {
-            if (is(r, "lobby") || is(r, "event") || (is(r, "boss") && li == 2)) {
+            if (is(r, "lobby") || is(r, "event") || is(r, "shop") || (is(r, "boss") && li == 2)) {
                 continue;
             }
             cr = r;
@@ -1753,7 +1788,7 @@ final class LevelGen {
         }
         L.normalCount = 0;
         for (Room r : rooms) {
-            if (!is(r, "lobby") && !is(r, "boss") && !is(r, "event")) {
+            if (!is(r, "lobby") && !is(r, "boss") && !is(r, "event") && !is(r, "shop")) {
                 L.normalCount++;
             }
         }

@@ -35,7 +35,7 @@ public final class GameMap {
 
     private static final double T = Level.T;
     private static final String[] TYPE_VN = {"lobby", "Sảnh", "small", "Phòng nhỏ", "medium", "Phòng vừa", "large", "Phòng lớn",
-        "boss", "Phòng boss", "event", "Phòng Event"};
+        "boss", "Phòng boss", "event", "Phòng Event", "shop", "Cửa hàng"};
 
     private final int tileSize;
     private final double s;
@@ -50,7 +50,7 @@ public final class GameMap {
     /** camera shake strength (web shake): explosions, cannon shots, slamming doors, the level 5 roar */
     private double shake;
     private double px, py;
-    private boolean autoClear = true, noclip, darkness = true;
+    private boolean autoClear = true, noclip, darkness = true, tutorialMode;
     boolean noFog;
     private double hazardCd, poisonCd, slowCd, lavaT;
     private final List<Fx> fx = new ArrayList<>();
@@ -135,9 +135,27 @@ public final class GameMap {
         if (level < 0 || level >= LEVELS) {
             throw new IllegalArgumentException("level must be 0.." + (LEVELS - 1));
         }
+        this.tutorialMode = false;
         this.li = level;
         this.seed = seed;
         L = LevelGen.generate(level, seed + level * 7919L);
+        initLoadedLevel();
+    }
+
+    /** Loads the fixed Grassland Village Tutorial level (4 linear rooms). */
+    public void loadTutorialLevel() {
+        this.tutorialMode = true;
+        this.li = 0;
+        this.seed = 2026L;
+        L = LevelGen.generateTutorial();
+        initLoadedLevel();
+    }
+
+    public boolean isTutorial() {
+        return tutorialMode;
+    }
+
+    private void initLoadedLevel() {
         R = new MapRenderer(L, this);
         bfx = new BarrelFx(L, this);
         grid = null;
@@ -338,6 +356,28 @@ public final class GameMap {
     /** True once the boss is beaten and the portal to the next level is open. */
     public boolean isPortalOpen() {
         return L.portal != null;
+    }
+
+    public double[] getPortalWorldPosition() {
+        return L.portal != null ? new double[]{L.portal[0] * s, L.portal[1] * s} : null;
+    }
+
+    /** Activates the open portal when the player presses interact near it. */
+    public boolean interactPortal() {
+        if (L.portal == null) {
+            return false;
+        }
+        if (tutorialMode) {
+            L.portal = null;
+            hooks.onGameFinished();
+            return true;
+        }
+        if (li < LEVELS - 1) {
+            return advanceToNextLevel();
+        }
+        L.portal = null;
+        hooks.onGameFinished();
+        return true;
     }
 
     /** For level 5's boss: 0, 1 or 2 phases already done. */
@@ -1526,16 +1566,6 @@ public final class GameMap {
         underfoot();
         loose.update(dt, L, px, py, noclip ? 0 : pvx, noclip ? 0 : pvy);
         looseSounds();
-        if (L.portal != null && Math.hypot(px - L.portal[0], py - L.portal[1]) < 24) {
-            if (li < LEVELS - 1) {
-                loadLevel(li + 1);
-                msg("Màn " + (li + 1) + ": " + L.th.name);
-                hooks.onLevelChange(li);
-            } else {
-                L.portal = null;
-                hooks.onGameFinished();
-            }
-        }
     }
 
     private void updateRooms(double dt) {

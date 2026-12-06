@@ -2139,6 +2139,7 @@ final class MapRenderer {
             Color c = "boss".equals(r.type) ? new Color(200, 60, 50)
                     : "lobby".equals(r.type) ? new Color(120, 200, 140)
                     : "event".equals(r.type) ? new Color(255, 215, 0)
+                    : "shop".equals(r.type) ? new Color(55, 205, 225)
                     : r.isCleared() ? new Color(110, 110, 130) : new Color(170, 170, 190);
             g2.setColor(r.seen || gm.noFog ? c : c.darker().darker());
             int rx = ox + (int) Math.round(r.x0 * s);
@@ -2178,6 +2179,12 @@ final class MapRenderer {
                     int tw = g2.getFontMetrics().stringWidth("EVENT");
                     if (rw >= tw + 4) {
                         g2.drawString("EVENT", rx + (rw - tw) / 2, ry + rh / 2 + 4);
+                    }
+                } else if ("shop".equals(r.type)) {
+                    g2.setColor(Color.BLACK);
+                    int tw = g2.getFontMetrics().stringWidth("SHOP");
+                    if (rw >= tw + 4) {
+                        g2.drawString("SHOP", rx + (rw - tw) / 2, ry + rh / 2 + 4);
                     }
                 }
             }

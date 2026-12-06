@@ -109,6 +109,7 @@ public final class MapIntegrationCheck {
             double portalX = (boss.getTileX() + boss.getTileWidth() / 2.0) * map.getTileSize();
             double portalY = (boss.getTileY() + boss.getTileHeight() / 2.0 - 3) * map.getTileSize();
             warp(player, portalX, portalY);
+            play.keyPressed(KeyEvent.VK_E);
             play.update(1.0 / 60);
             require(game.getMonsters().stream().noneMatch(Monster::isAlive), "A portal must not carry live monsters over");
             System.out.println("Level " + (level + 1) + ": rooms, boss, rendering and portal passed");
