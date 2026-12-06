@@ -61,6 +61,7 @@ public class PlayState extends GameState {
     private double messageSeconds;
     private boolean finished;
     private boolean showLargeMap;
+    private Room lastPlayerRoom;
     private int aimX = 620, aimY = 270;
     private boolean drawHitboxes;
     private double shakeRemaining, shakeStrength, shakePhase;
@@ -92,6 +93,13 @@ public class PlayState extends GameState {
             messageSeconds = 4.5;
         });
         mapInteraction.setMessageListener(this::showMapMessage);
+        mapInteraction.setSacrificeChoiceListener(choices -> {
+            weaponManager.onPause(wielderView, context);
+            requestSlowMotion(0, 1);
+            cancelMouseInput();
+            gsm.changeState(new SacrificeItemChoiceState(
+                    gsm, PlayState.this, gsm.gp.getPlayer(), choices));
+        });
         mapInteraction.setTameSummonListener(pos -> {
             Player player = gsm.gp.getPlayer();
             if (player == null) return;
@@ -103,6 +111,7 @@ public class PlayState extends GameState {
             showMapMessage("Đã thuần hóa quái đồng minh đi cùng bạn trong màn này!");
         });
         mapInteraction.onLevelChange(gameMap.getLevel(), gameMap);
+        lastPlayerRoom = gameMap.getCurrentRoom();
         preloadLevelMonsters();
         updateCamera();
     }
@@ -210,6 +219,7 @@ public class PlayState extends GameState {
                 combatControl.unlockMovement();
                 combatControl.unlockCamera();
                 gsm.gp.placePlayerAtSpawn();
+                lastPlayerRoom = gameMap.getCurrentRoom();
                 updateCamera();
             }
             @Override public void onGameFinished() {
@@ -359,6 +369,63 @@ public class PlayState extends GameState {
         messageSeconds = 4.0;
     }
 
+    private void teleportCompanionsToRoom(Player player, Room room) {
+        if (player == null || room == null) return;
+        double px = player.getX() + GamePanel.TILE_SIZE / 2.0;
+        double py = player.getY() + GamePanel.TILE_SIZE / 2.0;
+        int slot = 0;
+        for (Monster ally : tamedAllies) {
+            if (ally != null && ally.isAlive()) {
+                double[] pos = findSafeCompanionSpot(px, py, room, Math.max(10.0, ally.radius()), slot++);
+                ally.teleportAllyTo(pos[0], pos[1]);
+            }
+        }
+        int cloneCount = ruyiClone.count();
+        for (int i = 0; i < cloneCount; i++) {
+            double[] pos = findSafeCompanionSpot(px, py, room, 10.0, slot++);
+            ruyiClone.teleportClone(i, pos[0], pos[1]);
+        }
+    }
+
+    private double[] findSafeCompanionSpot(double px, double py, Room room, double radius, int slotIndex) {
+        int ts = gameMap.getTileSize();
+        double rcx = (room.getTileX() + room.getTileWidth() / 2.0) * ts;
+        double rcy = (room.getTileY() + room.getTileHeight() / 2.0) * ts;
+        double dxToCenter = rcx - px;
+        double dyToCenter = rcy - py;
+        double distToCenter = Math.hypot(dxToCenter, dyToCenter);
+        double nudge = Math.min(distToCenter, ts * 1.75);
+        double anchorX = distToCenter > 1e-4 ? px + (dxToCenter / distToCenter) * nudge : px;
+        double anchorY = distToCenter > 1e-4 ? py + (dyToCenter / distToCenter) * nudge : py;
+
+        double margin = Math.max(ts * 1.5, radius + ts);
+        double minX = room.getTileX() * ts + margin;
+        double maxX = (room.getTileX() + room.getTileWidth()) * ts - margin;
+        double minY = room.getTileY() * ts + margin;
+        double maxY = (room.getTileY() + room.getTileHeight()) * ts - margin;
+        if (minX > maxX) { minX = maxX = rcx; }
+        if (minY > maxY) { minY = maxY = rcy; }
+
+        double[] distances = {0.0, 26.0, 44.0, 62.0};
+        for (double dist : distances) {
+            int steps = dist == 0.0 ? 1 : 8;
+            for (int step = 0; step < steps; step++) {
+                double angle = ((step + slotIndex * 3) % 8) * (Math.PI / 4.0);
+                double cx = anchorX + Math.cos(angle) * dist;
+                double cy = anchorY + Math.sin(angle) * dist;
+                if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY
+                        && gameMap.getRoomAt(cx, cy) == room
+                        && gameMap.canStand(cx, cy, radius)) {
+                    return new double[]{cx, cy};
+                }
+            }
+        }
+        if (gameMap.canStand(rcx, rcy, radius)) {
+            return new double[]{rcx, rcy};
+        }
+        return new double[]{px, py};
+    }
+
     private void jumpToLevel(int targetLevel) {
         if (targetLevel < 0 || targetLevel >= 5) return;
         finished = false;
@@ -446,6 +513,13 @@ public class PlayState extends GameState {
         }
         gameMap.update(simulationDelta, player.getX() + GamePanel.TILE_SIZE / 2.0,
                 player.getY() + GamePanel.TILE_SIZE / 2.0);
+        Room currentRoom = gameMap.getCurrentRoom();
+        if (currentRoom != null && currentRoom != lastPlayerRoom) {
+            if (lastPlayerRoom != null) {
+                teleportCompanionsToRoom(player, currentRoom);
+            }
+            lastPlayerRoom = currentRoom;
+        }
         updateCamera();
         // Cập nhật quái vật (khi pause, hàm này không được gọi nên quái đứng yên)
         gsm.gp.updateMonsters();

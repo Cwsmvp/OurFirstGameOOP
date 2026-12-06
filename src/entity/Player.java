@@ -250,13 +250,19 @@ public class Player {
     /** Grants a random Boss-Chest-exclusive item to the player. */
     public Item grantBossChestItem(Random rng) {
         Item rolled = items.rollBossChestItem(rng);
-        items.add(rolled);
-        if (rolled == Item.HEART_BOX) {
+        grantItem(rolled);
+        return rolled;
+    }
+
+    /** Grants a specific item to the player and applies immediate max-stat bonuses. */
+    public void grantItem(Item item) {
+        if (item == null) return;
+        items.add(item);
+        if (item == Item.HEART_BOX) {
             hp = Math.min(getMaxHp(), hp + Item.HEART_BOX_HP_BONUS);
-        } else if (rolled == Item.DAOIST_ROBE) {
+        } else if (item == Item.DAOIST_ROBE) {
             shield = Math.min(getMaxShield(), shield + (Item.DAOIST_ROBE_MAX_SHIELD - MAX_SHIELD));
         }
-        return rolled;
     }
 
     public boolean consumeRevivedNotice() {

@@ -75,6 +75,12 @@ public class Monster implements CombatTarget {
     private boolean isBossMonster = false;
     private boolean ally = false;
     private double allyAttackTimer = 0;
+    private double allyAttackAnimTimer = 0;
+    private Monster allyTarget = null;
+    private java.lang.reflect.Field cachedFacingLeftField;
+    private java.lang.reflect.Field cachedAttackingField;
+    private java.lang.reflect.Field cachedAttackStartField;
+    private boolean cachedVisualFieldsChecked = false;
 
     // Lấy "thời gian hiện tại" của game. Class con hãy dùng now()
     // thay cho System.currentTimeMillis().
@@ -672,11 +678,80 @@ public class Monster implements CombatTarget {
         return ally;
     }
 
+    public void teleportAllyTo(double feetX, double feetY) {
+        this.x = (int) Math.round(feetX - solidOffsetX - solidWidth / 2.0);
+        this.y = (int) Math.round(feetY - solidOffsetY - solidHeight / 2.0);
+        this.allyTarget = null;
+        this.allyAttackAnimTimer = 0;
+        if (isAlive()) {
+            this.state = MonsterState.IDLE;
+        }
+        syncAllyVisuals(false);
+    }
+
+    private void syncAllyVisuals(boolean justAttacked) {
+        if (!cachedVisualFieldsChecked) {
+            cachedVisualFieldsChecked = true;
+            cachedFacingLeftField = findDeclaredField(getClass(), "facingLeft");
+            cachedAttackingField = findDeclaredField(getClass(), "attacking");
+            cachedAttackStartField = findDeclaredField(getClass(), "attackStartTime");
+        }
+        try {
+            if (cachedFacingLeftField != null) {
+                double horizontal = Math.cos(facingAngle);
+                if (horizontal < -0.1) cachedFacingLeftField.setBoolean(this, true);
+                else if (horizontal > 0.1) cachedFacingLeftField.setBoolean(this, false);
+            }
+            if (justAttacked) {
+                attackCycleStartTime = now();
+                if (cachedAttackingField != null) cachedAttackingField.setBoolean(this, true);
+                if (cachedAttackStartField != null) cachedAttackStartField.setLong(this, now());
+            } else if (allyAttackAnimTimer <= 0 && cachedAttackingField != null) {
+                cachedAttackingField.setBoolean(this, false);
+            }
+        } catch (IllegalAccessException ignored) {
+        }
+    }
+
+    private static java.lang.reflect.Field findDeclaredField(Class<?> type, String name) {
+        for (Class<?> c = type; c != null && c != Monster.class; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        return null;
+    }
+
     public void updateAsAlly(double dt, java.util.List<Monster> enemies) {
-        if (!isAlive() || !ally) return;
+        if (!ally) return;
+        if (hp <= 0 || state == MonsterState.DEAD) {
+            hp = 0;
+            if (state != MonsterState.DEAD) {
+                state = MonsterState.DEAD;
+                deathStartTime = now();
+            }
+            syncAllyVisuals(false);
+            return;
+        }
+        if (state == MonsterState.HURT) {
+            if (now() - hurtStartTime < hurtDuration) {
+                syncAllyVisuals(false);
+                return;
+            }
+            state = MonsterState.IDLE;
+        }
+
         allyAttackTimer = Math.max(0, allyAttackTimer - dt);
-        Monster nearest = null;
-        double bestDist = Double.POSITIVE_INFINITY;
+        allyAttackAnimTimer = Math.max(0, allyAttackAnimTimer - dt);
+
+        if (allyTarget != null && (!allyTarget.isAlive() || allyTarget.isAlly() || enemies == null || !enemies.contains(allyTarget))) {
+            allyTarget = null;
+        }
+        Monster nearest = allyTarget;
+        double bestDist = nearest != null ? Math.hypot(nearest.feetX() - feetX(), nearest.feetY() - feetY()) : Double.POSITIVE_INFINITY;
         if (enemies != null) {
             for (Monster m : enemies) {
                 if (m == null || m == this || m.isAlly() || !m.isAlive()) continue;
@@ -687,6 +762,8 @@ public class Monster implements CombatTarget {
                 }
             }
         }
+        allyTarget = nearest;
+
         double targetX;
         double targetY;
         boolean hasEnemy = nearest != null;
@@ -703,28 +780,63 @@ public class Monster implements CombatTarget {
         double dx = targetX - feetX();
         double dy = targetY - feetY();
         double dist = Math.hypot(dx, dy);
-        double stopDist = hasEnemy ? Math.max(28.0, attackRange * 0.75) : 56.0;
+        boolean hasLos = !hasEnemy
+                || gp == null
+                || gp.getGameMap() == null
+                || gp.getGameMap().hasLineOfSight(feetX(), feetY(), targetX, targetY);
+        double stopDist = hasEnemy
+                ? (hasLos ? Math.max(28.0, attackRange * 0.75) : 12.0)
+                : 56.0;
 
         if (dx != 0 || dy != 0) {
             facingAngle = Math.atan2(dy, dx);
         }
 
-        if (dist > stopDist) {
+        boolean moving = false;
+        if ((dist > stopDist || !hasLos) && (!hasLos || allyAttackAnimTimer <= 0)) {
             double moveStep = Math.max(2.2, speed * 1.45) * dt * 60.0;
-            double step = Math.min(dist - stopDist, moveStep);
-            double mx = dx / dist * step;
-            double my = dy / dist * step;
-            tryMove((int) Math.round(mx), (int) Math.round(my));
-            state = MonsterState.CHASE;
-        } else if (!hasEnemy) {
-            state = MonsterState.IDLE;
+            double step = hasLos ? Math.min(dist - stopDist, moveStep) : moveStep;
+            if (step > 0.5 && dist > 1e-4) {
+                double baseAngle = Math.atan2(dy, dx);
+                int prevX = x;
+                int prevY = y;
+                tryMove((int) Math.round(Math.cos(baseAngle) * step),
+                        (int) Math.round(Math.sin(baseAngle) * step));
+                if (x == prevX && y == prevY) {
+                    double[] offsets = {
+                            Math.PI / 4, -Math.PI / 4,
+                            Math.PI / 2, -Math.PI / 2,
+                            3 * Math.PI / 4, -3 * Math.PI / 4
+                    };
+                    for (double offset : offsets) {
+                        double a = baseAngle + offset;
+                        tryMove((int) Math.round(Math.cos(a) * step),
+                                (int) Math.round(Math.sin(a) * step));
+                        if (x != prevX || y != prevY) {
+                            facingAngle = a;
+                            break;
+                        }
+                    }
+                }
+                moving = (x != prevX || y != prevY);
+            }
         }
 
-        if (hasEnemy && dist <= stopDist + nearest.radius() + 18.0 && allyAttackTimer <= 0) {
+        boolean justAttacked = false;
+        if (hasEnemy && hasLos && dist <= stopDist + nearest.radius() + 18.0 && allyAttackTimer <= 0) {
             allyAttackTimer = 0.75;
+            allyAttackAnimTimer = 0.42;
+            justAttacked = true;
             state = MonsterState.ATTACK;
             nearest.takeDamage(Math.max(8, getCurrentAttackDamage()));
+        } else if (hasLos && allyAttackAnimTimer > 0) {
+            state = MonsterState.ATTACK;
+        } else if (moving || !hasLos) {
+            state = MonsterState.CHASE;
+        } else {
+            state = MonsterState.IDLE;
         }
+        syncAllyVisuals(justAttacked);
     }
 
     /** Applies level progression after construction while preserving each monster's moveset. */

@@ -1,5 +1,7 @@
 package entity.weapons;
 
+import Main.GamePanel;
+import entity.Facing;
 import entity.Player;
 import entity.combat.CombatContext;
 import entity.combat.CombatTarget;
@@ -24,19 +26,34 @@ public final class RuyiClone {
     public static final double SUMMON_INTERVAL_SECONDS = 7.0;
     public static final double STAT_RATIO = 0.5;
 
+    public enum CloneAnimState {
+        IDLE,
+        RUN,
+        ATTACK
+    }
+
+    private static final int PLAYER_FRAME_SIZE = 32;
+    private static final int PLAYER_FRAME_COUNT = 4;
+    private static final double ANIM_FRAME_SECONDS = 0.2;
     private static final double BASE_SPEED = 6.0 * 60.0;
     private static final double ATTACK_RANGE = 70.0;
     private static final double STOP_DISTANCE = 42.0;
     private static final double ATTACK_INTERVAL = 0.28;
     private static final double BASE_DAMAGE = 15.0;
-    private static final Color AURA_GOLD = new Color(255, 215, 75, 125);
-    private static final Color BODY_GOLD = new Color(255, 228, 120, 210);
+    private static final float CLONE_ALPHA = 0.75f;
+    private static final Color AURA_GOLD = new Color(255, 215, 75, 110);
 
     private static final class CloneUnit {
         double x;
         double y;
         double spinAngle;
         double attackCooldown;
+        double attackAnimTimer;
+        CloneAnimState animState = CloneAnimState.IDLE;
+        Facing facing = Facing.DOWN;
+        boolean flipX;
+        double animTime;
+        int animFrame;
 
         CloneUnit(double x, double y) {
             this.x = x;
@@ -46,8 +63,31 @@ public final class RuyiClone {
 
     private final BufferedImage staffSprite = WeaponResources.loadImage(
             RuyiClone.class, "/Weapons/Staff/ruyi_staff.png", "RuyiClone");
+    private final BufferedImage[][] idleFrames = loadPlayerFrames("/player/Idle.png");
+    private final BufferedImage[][] walkFrames = loadPlayerFrames("/player/Walk.png");
     private final Deque<CloneUnit> clones = new ArrayDeque<>();
     private double summonTimer = SUMMON_INTERVAL_SECONDS;
+
+    private static BufferedImage[][] loadPlayerFrames(String resourcePath) {
+        BufferedImage[][] frames = new BufferedImage[Facing.values().length][PLAYER_FRAME_COUNT];
+        BufferedImage sheet = WeaponResources.loadImage(RuyiClone.class, resourcePath, "RuyiClone");
+        if (sheet == null
+                || sheet.getWidth() < PLAYER_FRAME_SIZE * Facing.values().length
+                || sheet.getHeight() < PLAYER_FRAME_SIZE * PLAYER_FRAME_COUNT) {
+            return frames;
+        }
+        for (Facing dir : Facing.values()) {
+            for (int f = 0; f < PLAYER_FRAME_COUNT; f++) {
+                frames[dir.spriteColumn()][f] = sheet.getSubimage(
+                        dir.spriteColumn() * PLAYER_FRAME_SIZE,
+                        f * PLAYER_FRAME_SIZE,
+                        PLAYER_FRAME_SIZE,
+                        PLAYER_FRAME_SIZE
+                );
+            }
+        }
+        return frames;
+    }
 
     public void reset(Player player) {
         clones.clear();
@@ -65,6 +105,21 @@ public final class RuyiClone {
 
     public int count() {
         return clones.size();
+    }
+
+    public void teleportClone(int index, double nx, double ny) {
+        if (index < 0 || index >= clones.size()) return;
+        int i = 0;
+        for (CloneUnit clone : clones) {
+            if (i++ == index) {
+                clone.x = nx;
+                clone.y = ny;
+                clone.attackCooldown = 0;
+                clone.attackAnimTimer = 0;
+                clone.animState = CloneAnimState.IDLE;
+                return;
+            }
+        }
     }
 
     public void update(double dt, Player player, Weapon weapon, CombatContext context) {
@@ -107,11 +162,19 @@ public final class RuyiClone {
     private void updateClone(CloneUnit clone, int index, double dt, double speed, double damage,
                              double attackInterval, Player player, CombatContext context) {
         clone.attackCooldown = Math.max(0, clone.attackCooldown - dt);
+        clone.attackAnimTimer = Math.max(0, clone.attackAnimTimer - dt);
+
+        double prevX = clone.x;
+        double prevY = clone.y;
+        boolean attackingNow = false;
+
         CombatTarget nearest = findNearestTarget(clone, context);
         if (nearest != null) {
             double dx = nearest.x() - clone.x;
             double dy = nearest.y() - clone.y;
             double dist = Math.hypot(dx, dy);
+            updateFacingFromDelta(clone, dx, dy);
+
             if (dist > STOP_DISTANCE) {
                 double step = Math.min(dist - STOP_DISTANCE, speed * dt);
                 moveBy(clone, dx / dist * step, dy / dist * step, context);
@@ -119,6 +182,8 @@ public final class RuyiClone {
             clone.spinAngle += dt * 15.0;
             if (dist <= ATTACK_RANGE && clone.attackCooldown <= 0) {
                 clone.attackCooldown = attackInterval;
+                clone.attackAnimTimer = 0.24;
+                attackingNow = true;
                 for (CombatTarget target : context.targets()) {
                     if (target == null || !target.isAlive()) continue;
                     if (Math.hypot(target.x() - clone.x, target.y() - clone.y) <= ATTACK_RANGE + target.radius()) {
@@ -136,12 +201,39 @@ public final class RuyiClone {
             double dy = py - clone.y;
             double dist = Math.hypot(dx, dy);
             if (dist > 14.0) {
+                updateFacingFromDelta(clone, dx, dy);
                 double step = Math.min(dist - 8.0, speed * dt);
                 moveBy(clone, dx / dist * step, dy / dist * step, context);
                 clone.spinAngle += dt * 5.0;
             } else {
                 clone.spinAngle += dt * 2.0;
             }
+        }
+
+        double moved = Math.hypot(clone.x - prevX, clone.y - prevY);
+        CloneAnimState nextState = (attackingNow || clone.attackAnimTimer > 0)
+                ? CloneAnimState.ATTACK
+                : (moved > 0.25 ? CloneAnimState.RUN : CloneAnimState.IDLE);
+        if (nextState != clone.animState) {
+            clone.animState = nextState;
+            clone.animTime = 0;
+            clone.animFrame = 0;
+        }
+        double frameStep = nextState == CloneAnimState.ATTACK ? ANIM_FRAME_SECONDS * 0.55 : ANIM_FRAME_SECONDS;
+        clone.animTime += dt;
+        if (clone.animTime >= frameStep) {
+            clone.animFrame = (clone.animFrame + 1) % PLAYER_FRAME_COUNT;
+            clone.animTime %= frameStep;
+        }
+    }
+
+    private static void updateFacingFromDelta(CloneUnit clone, double dx, double dy) {
+        if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return;
+        if (Math.abs(dx) >= Math.abs(dy) * 0.75) {
+            clone.flipX = dx < 0;
+            clone.facing = dx < 0 ? Facing.LEFT : Facing.RIGHT;
+        } else {
+            clone.facing = dy < 0 ? Facing.UP : Facing.DOWN;
         }
     }
 
@@ -169,16 +261,29 @@ public final class RuyiClone {
         Composite oldComp = g.getComposite();
         Color oldColor = g.getColor();
         AffineTransform oldTx = g.getTransform();
+        int drawSize = GamePanel.TILE_SIZE + 36;
         try {
             for (CloneUnit clone : clones) {
                 g.setTransform(oldTx);
-                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.80f));
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, CLONE_ALPHA));
+
                 g.setColor(AURA_GOLD);
-                g.fillOval((int) Math.round(clone.x - 16), (int) Math.round(clone.y - 16), 32, 32);
-                g.setColor(BODY_GOLD);
-                g.fillOval((int) Math.round(clone.x - 10), (int) Math.round(clone.y - 10), 20, 20);
-                g.setColor(new Color(255, 250, 210));
-                g.drawOval((int) Math.round(clone.x - 10), (int) Math.round(clone.y - 10), 20, 20);
+                g.fillOval((int) Math.round(clone.x - 16), (int) Math.round(clone.y + 4), 32, 14);
+
+                BufferedImage[][] bank = clone.animState == CloneAnimState.IDLE ? idleFrames : walkFrames;
+                BufferedImage frame = bank[clone.facing.spriteColumn()][clone.animFrame];
+                if (frame != null) {
+                    int drawX = (int) Math.round(clone.x - drawSize / 2.0);
+                    int drawY = (int) Math.round(clone.y - drawSize / 2.0);
+                    if (clone.flipX && clone.facing != Facing.LEFT) {
+                        g.drawImage(frame, drawX + drawSize, drawY, -drawSize, drawSize, null);
+                    } else {
+                        g.drawImage(frame, drawX, drawY, drawSize, drawSize, null);
+                    }
+                } else {
+                    g.setColor(new Color(255, 228, 120, 210));
+                    g.fillOval((int) Math.round(clone.x - 10), (int) Math.round(clone.y - 10), 20, 20);
+                }
 
                 if (staffSprite != null) {
                     g.translate(clone.x, clone.y);
