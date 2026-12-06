@@ -109,7 +109,7 @@ public class Minotaur extends Monster {
     // ==========================================
 
     // Giữ hệ số phóng to theo form Orc
-    private static final double DRAW_SCALE = 0.75;
+    private static final double DRAW_SCALE = 0.5;
 
     // Chân Minotaur nằm thấp hơn đáy ô TILE_SIZE bao nhiêu pixel
     private static final int GROUND_OFFSET = 0;

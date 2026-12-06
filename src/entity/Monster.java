@@ -116,6 +116,67 @@ public class Monster implements CombatTarget {
     // Do fitCombatHitboxToSprite() đặt để vòng tròn nằm giữa model.
     private double combatOffsetY = 0;
 
+    // He so phong to luc ve (PlayState dat moi khi ve quai). Hitbox trung don duoc nhan theo he so nay
+    // quanh chan quai, nen hinh to bao nhieu thi vung nhan sat thuong to bay nhieu.
+    private double visualScale = 1.0;
+
+    public final void setVisualScale(double scale) {
+        visualScale = Math.max(0.1, scale);
+    }
+
+    public final double getVisualScale() {
+        return visualScale;
+    }
+
+    /**
+     * Ve mot hieu ung dang toa do THE GIOI (vd: cong spell tai cho player) ben trong monster.draw().
+     * PlayState phong quai quanh chan, nen moi thu ve trong draw() deu bi phong theo va lech vi tri.
+     * Ham nay huy phep phong do, de hieu ung nam dung toa do da cho.
+     */
+    /**
+     * Ve mot sprite quai nam o cho KHAC (xac, bong mo...) quanh chan cua no (feetX, feetY, toa do the gioi).
+     * Sprite van duoc phong visualScale nhu quai, nhung quanh chan CUA NO chu khong quanh chan quai hien tai.
+     */
+    protected final void drawScaledAt(Graphics2D g2, double feetX, double feetY,
+                                      java.util.function.Consumer<Graphics2D> painter) {
+        if (visualScale == 1.0) {
+            painter.accept(g2);
+            return;
+        }
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            double ax = x + GamePanel.TILE_SIZE / 2.0;
+            double ay = y + GamePanel.TILE_SIZE;
+            g.translate(ax, ay);
+            g.scale(1.0 / visualScale, 1.0 / visualScale);
+            g.translate(-ax, -ay);
+            g.translate(feetX, feetY);
+            g.scale(visualScale, visualScale);
+            g.translate(-feetX, -feetY);
+            painter.accept(g);
+        } finally {
+            g.dispose();
+        }
+    }
+
+    protected final void drawUnscaled(Graphics2D g2, java.util.function.Consumer<Graphics2D> painter) {
+        if (visualScale == 1.0) {
+            painter.accept(g2);
+            return;
+        }
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            double ax = x + GamePanel.TILE_SIZE / 2.0;
+            double ay = y + GamePanel.TILE_SIZE;
+            g.translate(ax, ay);
+            g.scale(1.0 / visualScale, 1.0 / visualScale);
+            g.translate(-ax, -ay);
+            painter.accept(g);
+        } finally {
+            g.dispose();
+        }
+    }
+
     // =====================================
     // 3. HIỆU ỨNG KHI CHẾT
     // =====================================
@@ -1235,13 +1296,24 @@ public class Monster implements CombatTarget {
         maxHp = Math.max(1, (int) Math.round(maxHp * hpScale));
         hp = maxHp;
         attackDamage = Math.max(1, (int) Math.round(attackDamage * damageScale));
-        if (boss) setCombatHitRadius(combatHitRadius * 1.15 * 1.20);
+        // Boss to hon 1.20 lan da nam trong visualScale (PlayState), khong nhan lai o day
+        if (boss) setCombatHitRadius(combatHitRadius * 1.15);
     }
 
     public void increaseMaxHealth(double multiplier) {
         double scale = Math.max(1, multiplier);
         maxHp = Math.max(1, (int) Math.round(maxHp * scale));
         hp = Math.max(1, (int) Math.round(hp * scale));
+    }
+
+    /** Nhan (hoac giam) mau va sat thuong. Dung cho boss duoc trieu hoi bi giam chi so (vd 0.5 = giam 50%). */
+    public void scaleStats(double hpMultiplier, double damageMultiplier) {
+        double hpMul = Math.max(0.01, hpMultiplier);
+        double dmgMul = Math.max(0.01, damageMultiplier);
+        maxHp = Math.max(1, (int) Math.round(maxHp * hpMul));
+        hp = Math.max(1, (int) Math.round(hp * hpMul));
+        attackDamage = Math.max(1, (int) Math.round(attackDamage * dmgMul));
+        bulletDamageScale *= dmgMul;
     }
 
     public void applyDemonHeartBuff(double hpMultiplier, double damageMultiplier) {
@@ -1260,10 +1332,14 @@ public class Monster implements CombatTarget {
     }
 
     @Override public double x() { return x + solidOffsetX + solidWidth / 2.0; }
-    @Override public double y() { return y + solidOffsetY + solidHeight / 2.0 + combatOffsetY; }
+    @Override public double y() {
+        // Tam hitbox cach day o (chan quai) mot doan, doan do cung duoc phong theo visualScale
+        double centerFromTop = solidOffsetY + solidHeight / 2.0 + combatOffsetY;
+        return y + GamePanel.TILE_SIZE - (GamePanel.TILE_SIZE - centerFromTop) * visualScale;
+    }
     public double feetX() { return x + solidOffsetX + solidWidth / 2.0; }
     public double feetY() { return y + solidOffsetY + solidHeight / 2.0; }
-    @Override public double radius() { return combatHitRadius; }
+    @Override public double radius() { return combatHitRadius * visualScale; }
     @Override public long deathRevision() { return isDead() || state == MonsterState.DEAD ? 1 : 0; }
     @Override public boolean isAlive() { return hp > 0 && state != MonsterState.DEAD; }
     @Override public boolean crowdControlImmune() { return encounterBoss; }

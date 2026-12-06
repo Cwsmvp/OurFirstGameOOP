@@ -98,7 +98,7 @@ public class Golem1 extends Monster {
     // ==========================================
 
     // Hệ số phóng to sprite pixel-art. Dùng số nguyên 2.0, 3.0 cho nét đẹp nhất.
-    private static final double DRAW_SCALE = 1.5;
+    private static final double DRAW_SCALE = 1.2;
 
     // Chân golem nằm thấp hơn đáy ô TILE_SIZE bao nhiêu pixel (chỉnh nếu bị lệch)
     private static final int GROUND_OFFSET = 0;

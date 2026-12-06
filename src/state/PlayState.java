@@ -336,7 +336,7 @@ public class PlayState extends GameState {
         }
     }
 
-    /** Moc 75% / 50% / 25% mau boss: goi them quai phu, ti le nho : to = 6 : 4. */
+    /** Man 5: Valentine duoi 50% mau thi trieu hoi 4 boss Man 1..4 (chi so giam 50%). Man 1..4: goi quai phu. */
     private void updateBossAdds(Room room, List<Monster> occupants) {
         Monster boss = null;
         for (Monster monster : occupants) {
@@ -345,6 +345,21 @@ public class PlayState extends GameState {
         if (boss == null) return;
         double ratio = boss.getHpPercentage() / 100.0;
         Player player = gsm.gp.getPlayer();
+        if (gameMap.getLevel() == 4) {
+            if (bossAddDone[0] || ratio > MonsterCatalog.FINAL_BOSS_SUMMON_THRESHOLD) return;
+            bossAddDone[0] = true;
+            List<double[]> points = gameMap.getSpawnPoints(room, MonsterCatalog.SUMMONED_BOSS_COUNT);
+            for (int i = 0; i < points.size(); i++) {
+                double[] point = points.get(i);
+                Monster summoned = MonsterCatalog.createSummonedBoss(i, gsm.gp,
+                        player, (int) Math.round(point[0] - GamePanel.TILE_SIZE / 2.0),
+                        (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
+                summoned.alertPlayer();
+                occupants.add(summoned);
+                gsm.gp.getMonsters().add(summoned);
+            }
+            return;
+        }
         for (int k = 0; k < MonsterCatalog.BOSS_ADD_THRESHOLDS.length; k++) {
             if (bossAddDone[k] || ratio > MonsterCatalog.BOSS_ADD_THRESHOLDS[k]) continue;
             bossAddDone[k] = true;
@@ -957,6 +972,13 @@ public class PlayState extends GameState {
             messageSeconds = 2.5;
         } else if(k==KeyEvent.VK_F5){
             debugKillRoomMonsters();
+        } else if(k==KeyEvent.VK_F6){
+            Player p = gsm.gp.getPlayer();
+            if (p != null) {
+                p.setInvincible(!p.isInvincible());
+                mapMessage = "F6: Bất tử " + (p.isInvincible() ? "BẬT" : "TẮT");
+                messageSeconds = 2.5;
+            }
         } else if(k>=KeyEvent.VK_1&&k<=KeyEvent.VK_3){weaponManager.selectEquipped(k-KeyEvent.VK_0);
         }
     }
@@ -1031,6 +1053,7 @@ public class PlayState extends GameState {
             double scale = MONSTER_VISUAL_SCALE * (monster.isEncounterBoss() ? 1.20 : 1.0);
             g.scale(scale, scale);
             g.translate(-anchorX, -anchorY);
+            monster.setVisualScale(scale);   // hitbox phong theo hinh
             monster.draw(g);
             monster.drawBulletHellTelegraph(g);
         } finally {

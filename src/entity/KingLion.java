@@ -170,7 +170,7 @@ public class KingLion extends Monster {
     // ==========================================
 
     // KingLion cao khoảng 100 px sprite, phóng 1.5 lần cho cỡ boss (khoảng 150 px)
-    private static final double DRAW_SCALE = 1.5;
+    private static final double DRAW_SCALE = 1.2;
 
     // Vẽ mượt hơn khi phóng không nguyên. Đặt false nếu muốn nét răng cưa kiểu pixel.
     private static final boolean SMOOTH_SCALING = false;
@@ -1155,7 +1155,7 @@ public class KingLion extends Monster {
 
         // Vòng báo trước nằm dưới thân
         if (action == Action.JUMP) {
-            drawJumpWarning(g2, now);
+            drawUnscaled(g2, gg -> drawJumpWarning(gg, now));   // vong bao nam o toa do the gioi
         }
 
         if (drawBody) {
@@ -1172,6 +1172,6 @@ public class KingLion extends Monster {
         }
 
         // Sét vẽ sau cùng để nằm đè lên Player
-        drawLightning(g2, now);
+        drawUnscaled(g2, gg -> drawLightning(gg, now));
     }
 }

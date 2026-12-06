@@ -79,10 +79,12 @@ public class Necromancer extends Monster {
     // Vị trí vụ nổ được CHỐT ở frame này (~180ms sau khi bắt đầu niệm).
     // Từ lúc chốt đến frame gây sát thương (13) Player còn ~400ms để chạy ra khỏi chỗ đó.
     // Muốn dễ né hơn thì giảm số này, muốn khó hơn thì tăng.
-    private static final int SPAWN_LOCK_FRAME = 4;
+    private static final int SPAWN_LOCK_FRAME = 8;
 
     // Vụ nổ trúng nếu tâm Player cách điểm đã chốt không quá bán kính này
-    private static final double SPAWN_HIT_RADIUS = GamePanel.TILE_SIZE * 1.0;
+    /** He so phong rieng cho vu no tai cho Player (1.0 = nhu cu, 1.5 = to gap ruoi). */
+    private static final double SPAWN_EFFECT_SCALE = 2.0;
+    private static final double SPAWN_HIT_RADIUS = GamePanel.TILE_SIZE * 1.0 * SPAWN_EFFECT_SCALE;
 
     // ----- Tách frame Attack thành THÂN và LINH HỒN (đạn) -----
     // Từ frame 34, linh hồn bay ra khỏi gậy. Thân nằm ở cột 0-79, linh hồn từ cột 80.
@@ -832,8 +834,9 @@ public class Necromancer extends Monster {
             g2.drawImage(frame, drawX, drawY, bodyW, h, null);
         }
 
-        drawSpawnEffect(g2);
-        drawProjectile(g2);
+        // Hieu ung tai cho Player va dan bay nam o toa do the gioi, khong bi phong theo quai
+        drawUnscaled(g2, this::drawSpawnEffect);
+        drawUnscaled(g2, this::drawProjectile);
 
         if (oldHint != null) {
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldHint);
@@ -862,17 +865,19 @@ public class Necromancer extends Monster {
 
         BufferedImage effect = spawnEffectFrames[index];
 
-        int w = (int) Math.round(effect.getWidth() * DRAW_SCALE);
-        int h = (int) Math.round(effect.getHeight() * DRAW_SCALE);
+        double s = DRAW_SCALE * SPAWN_EFFECT_SCALE;
+
+        int w = (int) Math.round(effect.getWidth() * s);
+        int h = (int) Math.round(effect.getHeight() * s);
 
         // Mặt đất dưới chân Player = tâm Player + nửa ô
         double groundY = spawnTargetY + GamePanel.TILE_SIZE / 2.0;
 
         int drawX = (int) Math.round(spawnTargetX)
-                - (int) Math.round((SPAWN_EFFECT_CENTER_X - SPAWN_SPLIT_X) * DRAW_SCALE);
+                - (int) Math.round((SPAWN_EFFECT_CENTER_X - SPAWN_SPLIT_X) * s);
 
         int drawY = (int) Math.round(groundY)
-                - (int) Math.round(SPAWN_EFFECT_GROUND_Y * DRAW_SCALE);
+                - (int) Math.round(SPAWN_EFFECT_GROUND_Y * s);
 
         g2.drawImage(effect, drawX, drawY, w, h, null);
     }

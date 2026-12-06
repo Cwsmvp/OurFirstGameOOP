@@ -25,13 +25,20 @@ public class Player {
     private static final int FRAME_COUNT = 4;
     private static final double ANIMATION_SECONDS = 0.2;
     /** He so phong to hinh nhan vat (1.5 = to hon 1.5 lan so voi truoc). Chi doi hinh, khong doi va cham. */
-    private static final double DRAW_SCALE = 1.5;
+    private static final double DRAW_SCALE = 1.3;
     private static final double WALK_SPEED = 4;
     private static final double RUN_SPEED = 6;
 
     // ===== Hệ thống máu và khiên =====
     public static final int MAX_HP = 200;
     public int hp = MAX_HP;
+
+    // Che do bat tu de test (bat/tat bang phim F6 trong PlayState)
+    private boolean invincible = false;
+
+    public boolean isInvincible() { return invincible; }
+
+    public void setInvincible(boolean on) { invincible = on; }
 
     public static final int MAX_SHIELD = MAX_HP / 2;
     public int shield = MAX_SHIELD;
@@ -279,7 +286,7 @@ public class Player {
     }
 
     public void takeDamage(int damage) {
-        if (damage <= 0 || hp <= 0 || reviveInvulnSeconds > 0) {
+        if (invincible || damage <= 0 || hp <= 0 || reviveInvulnSeconds > 0) {
             return;
         }
 
