@@ -115,6 +115,7 @@ public class Monster implements CombatTarget {
     // Dịch tâm vòng tròn trúng đòn theo chiều dọc (pixel). Âm = lên trên.
     // Do fitCombatHitboxToSprite() đặt để vòng tròn nằm giữa model.
     private double combatOffsetY = 0;
+    private double fittedSpriteTop = Double.NaN;
 
     // He so phong to luc ve (PlayState dat moi khi ve quai). Hitbox trung don duoc nhan theo he so nay
     // quanh chan quai, nen hinh to bao nhieu thi vung nhan sat thuong to bay nhieu.
@@ -1588,6 +1589,7 @@ public class Monster implements CombatTarget {
 
         if (Double.isInfinite(top) || Double.isInfinite(bottom)) return;
 
+        fittedSpriteTop = top;
         double centerY = GamePanel.TILE_SIZE + (top + bottom) / 2.0;
         double halfH = (bottom - top) / 2.0;
 
@@ -1606,9 +1608,14 @@ public class Monster implements CombatTarget {
         int barHeight = Math.max(9, healthBarWidth * (724 / 3) / 2172);
         int centerX = (int) Math.round(x());
         int barX = centerX - healthBarWidth / 2;
-        int barY = getHealthBarY(barHeight);
         double feetY = y + GamePanel.TILE_SIZE;
-        barY = (int) Math.round(feetY - (feetY - barY) * visualScale);
+        int barY;
+        if (!Double.isNaN(fittedSpriteTop)) {
+            barY = (int) Math.round(feetY + fittedSpriteTop * visualScale) - barHeight - 6;
+        } else {
+            barY = getHealthBarY(barHeight);
+            barY = (int) Math.round(feetY - (feetY - barY) * visualScale);
+        }
         MonsterHealthBar.draw(g2, barX, barY, healthBarWidth, hp / (double) maxHp);
     }
 

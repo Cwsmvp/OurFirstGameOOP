@@ -37,6 +37,8 @@ import map.Room;
 
 public class PlayState extends GameState {
     private static final int ULTIMATE_KEY=KeyEvent.VK_R;
+    /** Muc zoom mac dinh cua camera (< 1.0 = zoom out rong hon). */
+    private static final double BASE_CAMERA_ZOOM = 0.85;
     /** He so phong to them cho moi quai (1.5 = to hon 1.5 lan so voi truoc). */
     private static final double MONSTER_SIZE_BOOST = 1.5;
     private static final double MONSTER_VISUAL_SCALE = 1.10 * MONSTER_SIZE_BOOST;
@@ -61,7 +63,7 @@ public class PlayState extends GameState {
     private final Map<Room, List<Monster>> preloadedMonsters = new HashMap<>();
     private final Map<Monster, MapStatus> mapMonsterStatuses = new HashMap<>();
     private double cameraX, cameraY;
-    private double cameraZoom=1,cameraZoomStart=1,cameraZoomTarget=1,cameraZoomElapsed,cameraZoomDuration;
+    private double cameraZoom=BASE_CAMERA_ZOOM,cameraZoomStart=BASE_CAMERA_ZOOM,cameraZoomTarget=BASE_CAMERA_ZOOM,cameraZoomElapsed,cameraZoomDuration;
     private double mapSlowSeconds, mapStunSeconds, poisonSeconds, poisonTick;
     private String mapMessage = "";
     private double messageSeconds;
@@ -484,7 +486,7 @@ public class PlayState extends GameState {
         if (combatControl.cameraLocked()) {
             cameraX = combatControl.lockedCameraX;
             cameraY = combatControl.lockedCameraY;
-            context.setCamera(cameraX, cameraY);
+            context.setCamera(cameraX, cameraY, cameraZoom, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
             return;
         }
         Player player = gsm.gp.getPlayer();
@@ -494,7 +496,7 @@ public class PlayState extends GameState {
         cameraY = Math.max(0, Math.min(gameMap.getHeight() - GamePanel.GAME_HEIGHT,
                 player.getY() + GamePanel.TILE_SIZE / 2.0 - GamePanel.GAME_HEIGHT / 2.0))
                 + gameMap.getShakeY();
-        context.setCamera(cameraX, cameraY);
+        context.setCamera(cameraX, cameraY, cameraZoom, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
     }
 
     @Override
@@ -611,7 +613,17 @@ public class PlayState extends GameState {
                     world.translate(Math.sin(shakePhase * 43) * shakeStrength * fade,
                             Math.cos(shakePhase * 37) * shakeStrength * fade);
                 }
-                gameMap.draw(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
+                int mapViewW = cameraZoom < 1.0
+                        ? (int) Math.ceil(GamePanel.GAME_WIDTH / cameraZoom) + 4
+                        : GamePanel.GAME_WIDTH;
+                int mapViewH = cameraZoom < 1.0
+                        ? (int) Math.ceil(GamePanel.GAME_HEIGHT / cameraZoom) + 4
+                        : GamePanel.GAME_HEIGHT;
+                double mapOffsetX = (GamePanel.GAME_WIDTH - mapViewW) / 2.0;
+                double mapOffsetY = (GamePanel.GAME_HEIGHT - mapViewH) / 2.0;
+                world.translate(mapOffsetX, mapOffsetY);
+                gameMap.draw(world, cameraX + mapOffsetX, cameraY + mapOffsetY, mapViewW, mapViewH);
+                world.translate(-mapOffsetX, -mapOffsetY);
                 world.translate(-cameraX, -cameraY);
 
                 // 2. GROUND_FX: ground shadows, telegraphs and weapon ground effects.
@@ -685,9 +697,9 @@ public class PlayState extends GameState {
                 drawMapMonsterStatuses(g2);
 
                 // 5. OVERLAY: map canopy/roof layer (currently map darkness and fog).
-                world.translate(cameraX, cameraY);
-                gameMap.drawOverlay(world, cameraX, cameraY, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
-                world.translate(-cameraX, -cameraY);
+                world.translate(cameraX + mapOffsetX, cameraY + mapOffsetY);
+                gameMap.drawOverlay(world, cameraX + mapOffsetX, cameraY + mapOffsetY, mapViewW, mapViewH);
+                world.translate(-(cameraX + mapOffsetX), -(cameraY + mapOffsetY));
 
                 // 6. WORLD_UI: monster health bars and floating damage numbers.
                 gsm.gp.drawMonsterHealthBars(world, MONSTER_VISUAL_SCALE);
@@ -1083,7 +1095,7 @@ public class PlayState extends GameState {
         public void unlockMovement(){lockSeconds=0;}
         public void lockCamera(){lockedCameraX=PlayState.this.cameraX;lockedCameraY=PlayState.this.cameraY;cameraLocked=true;}
         public void focusCameraAt(double worldX,double worldY){lockedCameraX=Math.max(0,Math.min(gameMap.getWidth()-GamePanel.GAME_WIDTH,worldX-GamePanel.GAME_WIDTH/2.0));lockedCameraY=Math.max(0,Math.min(gameMap.getHeight()-GamePanel.GAME_HEIGHT,worldY-GamePanel.GAME_HEIGHT/2.0));cameraLocked=true;}
-        public void setCameraZoom(double zoom,double seconds){cameraZoomStart=PlayState.this.cameraZoom;cameraZoomTarget=Math.max(.7,Math.min(1.35,zoom));cameraZoomElapsed=0;cameraZoomDuration=Math.max(0,seconds);if(cameraZoomDuration==0)PlayState.this.cameraZoom=cameraZoomTarget;}
+        public void setCameraZoom(double zoom,double seconds){cameraZoomStart=PlayState.this.cameraZoom;cameraZoomTarget=Math.max(.55,Math.min(1.35,BASE_CAMERA_ZOOM*zoom));cameraZoomElapsed=0;cameraZoomDuration=Math.max(0,seconds);if(cameraZoomDuration==0)PlayState.this.cameraZoom=cameraZoomTarget;}
         public void flashScreen(double seconds,double opacity){flashDuration=Math.max(.001,seconds);flashRemaining=flashDuration;flashOpacity=Math.max(0,Math.min(1,opacity));}
         public void unlockCamera(){cameraLocked=false;}
         boolean cameraLocked(){return cameraLocked;}
