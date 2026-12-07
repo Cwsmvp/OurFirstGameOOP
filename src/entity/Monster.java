@@ -81,6 +81,11 @@ public class Monster implements CombatTarget {
     private java.lang.reflect.Field cachedFacingLeftField;
     private java.lang.reflect.Field cachedAttackingField;
     private java.lang.reflect.Field cachedAttackStartField;
+    private java.lang.reflect.Field cachedCastTypeField;
+    private java.lang.reflect.Field cachedCastStartField;
+    private Object cachedCastNoneValue;
+    private Object cachedCastRangedValue;
+    private java.lang.reflect.Method cachedSyncStateTimeMethod;
     private boolean cachedVisualFieldsChecked = false;
 
     // Lấy "thời gian hiện tại" của game. Class con hãy dùng now()
@@ -1154,6 +1159,7 @@ public class Monster implements CombatTarget {
             this.isBossMonster = false;
             this.bulletHellCharging = false;
             this.state = MonsterState.IDLE;
+            syncAllyVisuals(false);
         }
     }
 
@@ -1178,7 +1184,18 @@ public class Monster implements CombatTarget {
             cachedFacingLeftField = findDeclaredField(getClass(), "facingLeft");
             cachedAttackingField = findDeclaredField(getClass(), "attacking");
             cachedAttackStartField = findDeclaredField(getClass(), "attackStartTime");
+            cachedCastTypeField = findDeclaredField(getClass(), "castType");
+            cachedCastStartField = findDeclaredField(getClass(), "castStartTime");
+            if (cachedCastTypeField != null && cachedCastTypeField.getType().isEnum()) {
+                for (Object constant : cachedCastTypeField.getType().getEnumConstants()) {
+                    String name = ((Enum<?>) constant).name();
+                    if ("NONE".equals(name)) cachedCastNoneValue = constant;
+                    else if ("RANGED".equals(name)) cachedCastRangedValue = constant;
+                }
+            }
+            cachedSyncStateTimeMethod = findDeclaredMethod(getClass(), "syncStateTime");
         }
+        speed = (state == MonsterState.CHASE) ? chaseSpeed : baseSpeed;
         try {
             if (cachedFacingLeftField != null) {
                 double horizontal = Math.cos(facingAngle);
@@ -1186,14 +1203,37 @@ public class Monster implements CombatTarget {
                 else if (horizontal > 0.1) cachedFacingLeftField.setBoolean(this, false);
             }
             if (justAttacked) {
-                attackCycleStartTime = now();
+                long currentTime = now();
+                attackCycleStartTime = currentTime;
                 if (cachedAttackingField != null) cachedAttackingField.setBoolean(this, true);
-                if (cachedAttackStartField != null) cachedAttackStartField.setLong(this, now());
-            } else if (allyAttackAnimTimer <= 0 && cachedAttackingField != null) {
-                cachedAttackingField.setBoolean(this, false);
+                if (cachedAttackStartField != null) cachedAttackStartField.setLong(this, currentTime);
+                if (cachedCastTypeField != null && cachedCastRangedValue != null) {
+                    cachedCastTypeField.set(this, cachedCastRangedValue);
+                }
+                if (cachedCastStartField != null) cachedCastStartField.setLong(this, currentTime);
+            } else if (allyAttackAnimTimer <= 0) {
+                if (cachedAttackingField != null) cachedAttackingField.setBoolean(this, false);
+                if (cachedCastTypeField != null && cachedCastNoneValue != null) {
+                    cachedCastTypeField.set(this, cachedCastNoneValue);
+                }
             }
-        } catch (IllegalAccessException ignored) {
+            if (cachedSyncStateTimeMethod != null) {
+                cachedSyncStateTimeMethod.invoke(this);
+            }
+        } catch (IllegalAccessException | java.lang.reflect.InvocationTargetException ignored) {
         }
+    }
+
+    private static java.lang.reflect.Method findDeclaredMethod(Class<?> type, String name) {
+        for (Class<?> c = type; c != null && c != Monster.class; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Method m = c.getDeclaredMethod(name);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return null;
     }
 
     private static java.lang.reflect.Field findDeclaredField(Class<?> type, String name) {
@@ -1210,6 +1250,7 @@ public class Monster implements CombatTarget {
 
     public void updateAsAlly(double dt, java.util.List<Monster> enemies) {
         if (!ally) return;
+        gameClock += Math.max(0, dt) * 1000.0;
         if (hp <= 0 || state == MonsterState.DEAD) {
             hp = 0;
             if (state != MonsterState.DEAD) {
@@ -1277,7 +1318,7 @@ public class Monster implements CombatTarget {
 
         boolean moving = false;
         if ((dist > stopDist || !hasLos) && (!hasLos || allyAttackAnimTimer <= 0)) {
-            double moveStep = Math.max(2.2, speed * 1.45) * dt * 60.0;
+            double moveStep = Math.max(2.2, baseSpeed * 1.45) * dt * 60.0;
             double step = hasLos ? Math.min(dist - stopDist, moveStep) : moveStep;
             if (step > 0.5 && dist > 1e-4) {
                 double baseAngle = Math.atan2(dy, dx);
