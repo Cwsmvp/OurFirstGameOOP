@@ -210,13 +210,19 @@ public class StoneGolem extends Monster {
     // ==========================================
 
     // Boss to: thân cao khoảng 140 px. Dùng số nguyên 2.0, 3.0 cho nét đẹp nhất.
-    private static final double DRAW_SCALE = 2.5;
+    /**
+     * HE SO CO GOLEM: chinh o day de to / nho Golem. 1.0 = co hien tai, 1.3 = to hon 30%.
+     * Hinh ve, tam danh, diem no, canh tay, laser va vi tri chan cung doi theo, nen khong bi lech.
+     */
+    private static final double SIZE_MULT = 2.0;
+
+    private static final double DRAW_SCALE = 2.5 * SIZE_MULT;
 
     // Cánh tay chỉ bay NGANG. Sau khi rời thân, nó lớn dần tới cỡ thân Golem:
     //   chiều cao cánh tay = ARM_FLY_SIZE_RATIO x chiều cao thân (46 px sprite)
     // Cánh tay dài khoảng 2.5 lần bề ngang thân; muốn nhỏ hơn thì giảm ARM_FLY_SIZE_RATIO.
     private static final int GOLEM_BODY_HEIGHT = 46;
-    private static final double ARM_FLY_SIZE_RATIO = 0.5;
+    private static final double ARM_FLY_SIZE_RATIO = 1.0;
     private static final double ARM_FLY_SCALE =
             DRAW_SCALE * GOLEM_BODY_HEIGHT * ARM_FLY_SIZE_RATIO / ARM_H;
 
@@ -227,19 +233,19 @@ public class StoneGolem extends Monster {
     private static final double ARM_GROW_DISTANCE = GamePanel.TILE_SIZE * 3;
 
     private static final double LASER_SCALE = DRAW_SCALE;
-    private static final double EXPLOSION_SCALE = 1.6;
+    private static final double EXPLOSION_SCALE = 1.6 * SIZE_MULT;
 
     private static final int GROUND_OFFSET = 0;
 
     // Tầm đánh cận chiến (từ tâm Golem đến tâm Player). Golem dừng lại khi tới gần.
-    private static final double MELEE_REACH = GamePanel.TILE_SIZE * 2.2;
+    private static final double MELEE_REACH = GamePanel.TILE_SIZE * 2.2 * SIZE_MULT;
 
     // Tầm ném cánh tay, tầm bắn laser
     private static final double THROW_RANGE = GamePanel.TILE_SIZE * 8;
     private static final double LASER_RANGE = GamePanel.TILE_SIZE * 10;
 
     // Vụ nổ khi đập đất: bán kính gây sát thương
-    private static final double MELEE_BLAST_RADIUS = GamePanel.TILE_SIZE * 2.0;
+    private static final double MELEE_BLAST_RADIUS = GamePanel.TILE_SIZE * 2.0 * SIZE_MULT;
 
     // Vụ nổ nằm trên mặt đất nên chỉ trúng Player cùng hàng: lệch dọc tối đa
     // bấy nhiêu ô (tính theo đáy model) thì mới trúng
@@ -254,7 +260,7 @@ public class StoneGolem extends Monster {
 
     // Laser: độ dài tia, nửa bề rộng vùng trúng, sát thương mỗi nhịp so với sát thương gốc
     private static final double LASER_LENGTH = GamePanel.TILE_SIZE * 20;
-    private static final double LASER_HIT_HALF_WIDTH = GamePanel.TILE_SIZE * 0.3;
+    private static final double LASER_HIT_HALF_WIDTH = GamePanel.TILE_SIZE * 0.3 * SIZE_MULT;
     private static final double LASER_TICK_DAMAGE_MULT = 0.4;
 
     // Hồi chiêu (ms)

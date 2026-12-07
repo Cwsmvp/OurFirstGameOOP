@@ -118,7 +118,7 @@ public class Worm extends Monster {
     // ==========================================
 
     private static final double DRAW_SCALE = 1.0;
-    private static final double PROJ_SCALE = 3.0;
+    private static final double PROJ_SCALE = 4.0;
 
     private static final int GROUND_OFFSET = 0;
 

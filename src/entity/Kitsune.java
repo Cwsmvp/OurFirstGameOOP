@@ -112,7 +112,7 @@ public class Kitsune extends Monster {
     // ==========================================
 
     // Chỉnh kích thước Kitsune tại đây
-    private static final double DRAW_SCALE = 0.5;
+    private static final double DRAW_SCALE = 1.0;
 
     // Chỉnh kích thước cầu lửa tại đây
     private static final double PROJ_SCALE = 2.0;
