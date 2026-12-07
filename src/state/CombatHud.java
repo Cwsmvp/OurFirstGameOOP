@@ -12,6 +12,7 @@ import item.ItemInventory;
 import javax.imageio.ImageIO;
 import java.awt.AlphaComposite;
 import java.awt.Color;
+import java.awt.Composite;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
@@ -27,32 +28,34 @@ import java.util.Map;
 
 /** Sprite-backed skill hub and player status bars. */
 final class CombatHud {
-    private static final int HUB_SOURCE_WIDTH = 2172;
-    private static final int HUB_SOURCE_HEIGHT = 724;
-    private static final int[] SLOT_X = {324, 744, 1160};
-    private static final int[] SLOT_WIDTH = {390, 390, 315};
-    private static final int SLOT_Y = 235;
-    private static final int SLOT_HEIGHT = 212;
-    private static final String[] KEYS = {"LMB", "Q", "R"};
+    private static final int HUD_SOURCE_WIDTH = 2172;
+    private static final int HUD_SOURCE_HEIGHT = 724;
+    private static final int HUD_WIDTH = 760;
+    private static final int[] WEAPON_CENTER_X = {526, 1086, 1647};
+    private static final int[] SKILL_X = {283, 448, 614, 843, 1010, 1177, 1403, 1570, 1737};
+    private static final int SKILL_Y = 405;
+    private static final int SKILL_WIDTH = 155;
+    private static final int SKILL_HEIGHT = 155;
+    private static final String[] SKILL_KEYS = {"LMB", "Q", "R"};
 
-    private static final Rectangle LONG_BACKGROUND = new Rectangle(224, 151, 1724, 126);
-    private static final Rectangle LONG_FRAME = new Rectangle(224, 278, 1724, 130);
-    private static final Rectangle LONG_FILL = new Rectangle(400, 48, 1480, 66);
-    private static final Rectangle SHORT_BACKGROUND = new Rectangle(268, 536, 1050, 98);
-    private static final Rectangle SHORT_FRAME = new Rectangle(268, 632, 1050, 90);
-    private static final Rectangle SHORT_FILL = new Rectangle(370, 432, 850, 82);
+    private static final int BARS_SOURCE_WIDTH = 1024;
+    private static final int BARS_SOURCE_HEIGHT = 341;
+    private static final Rectangle BARS_HP_FILL = new Rectangle(198, 110, 696, 37);
+    private static final Rectangle BARS_ULTI_FILL = new Rectangle(242, 198, 564, 34);
 
     private static final Color GOLD = new Color(255, 202, 104);
     private static final Color WHITE = new Color(255, 248, 226);
     private static final Color SHADOW = new Color(12, 8, 8, 205);
     private static final Color COOLDOWN_SHADE = new Color(6, 7, 12, 178);
-    private static final Font BAR_FONT = new Font(Font.SERIF, Font.BOLD, 12);
-    private static final Font SLOT_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 10);
-    private static final Font KEY_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 8);
-    private static final Font SMALL_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 9);
+    private static final Font BAR_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 10);
+    private static final Font SLOT_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 8);
+    private static final Font KEY_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 7);
+    private static final Font COOLDOWN_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 9);
+    private static final Font SMALL_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 9);
 
-    private final BufferedImage hub = load("/ui/skill_hub.png");
-    private final BufferedImage bars = load("/ui/player_bars.png");
+    private final BufferedImage weaponSkillHud = load("/ui/weapon_skill_hud.png");
+    private final BufferedImage barsFill = load("/ui/player_bars_new.png");
+    private final BufferedImage barsFrame = load("/ui/player_bars_new_frame.png");
     private final List<ItemSlotHitbox> itemHitboxes = new ArrayList<>();
     private Item selectedItem;
     private Rectangle popupBounds;
@@ -87,32 +90,20 @@ final class CombatHud {
 
     void draw(Graphics2D g, WeaponManager weaponManager, Player player) {
         Weapon weapon = weaponManager == null ? null : weaponManager.current();
-        draw(g, weapon, player);
-        if (weaponManager != null) {
-            int hubWidth = 300;
-            int hubHeight = (int) Math.round(HUB_SOURCE_HEIGHT * hubWidth / (double) HUB_SOURCE_WIDTH);
-            int hubY = GamePanel.GAME_HEIGHT - hubHeight - 8;
-            drawWeaponSlots(g, weaponManager, 8, hubY - 26);
-        }
+        int barsWidth = 315;
+        int barsHeight = (int) Math.round(BARS_SOURCE_HEIGHT * barsWidth / (double) BARS_SOURCE_WIDTH);
+        int barsY = 4;
+        drawPlayerBars(g, weapon, player, barsY, barsWidth, barsHeight);
+        drawBossItems(g, player, 8, barsY + barsHeight + 2);
+        drawWeaponSkillHud(g, weaponManager);
+        drawControlsHint(g, GamePanel.GAME_WIDTH);
+
         if (selectedItem != null && player != null && player.getItems().has(selectedItem)) {
-            drawItemDetailPopup(g, selectedItem, player.getItems().count(selectedItem), weapon, 8, 116);
+            drawItemDetailPopup(g, selectedItem, player.getItems().count(selectedItem), weapon, 8, barsY + barsHeight + 28);
         } else {
             selectedItem = null;
             popupBounds = null;
         }
-    }
-
-    void draw(Graphics2D g, Weapon weapon, Player player) {
-        int screenWidth = GamePanel.GAME_WIDTH;
-        int screenHeight = GamePanel.GAME_HEIGHT;
-        int hubWidth = 300;
-        int hubHeight = (int) Math.round(HUB_SOURCE_HEIGHT * hubWidth / (double) HUB_SOURCE_WIDTH);
-        int energyY = 48;
-        int hubY = screenHeight - hubHeight - 8;
-        drawPlayerBars(g, weapon, player, 8, energyY);
-        drawBossItems(g, player, 8, energyY + 28);
-        drawSkillHub(g, weapon, 8, hubY, hubWidth);
-        drawControlsHint(g, screenWidth);
     }
 
     private void drawBossItems(Graphics2D g, Player player, int x, int y) {
@@ -250,31 +241,58 @@ final class CombatHud {
         return lines;
     }
 
-    private void drawPlayerBars(Graphics2D g, Weapon weapon, Player player, int hpY, int energyY) {
+    private void drawPlayerBars(Graphics2D g, Weapon weapon, Player player, int y, int width, int height) {
         int x = 8;
-        int hpWidth = 300;
-        int hpHeight = 36;
         int maxHp = player == null ? Player.MAX_HP : player.getMaxHp();
         double hpFraction = player == null ? 0 : clamp(player.hp / (double) maxHp);
-        drawBar(g, LONG_BACKGROUND, LONG_FILL, LONG_FRAME, x, hpY, hpWidth, hpHeight, hpFraction);
+        double energyFraction = weapon == null || weapon.maxEnergy() <= 0
+                ? 0 : clamp(weapon.energy() / weapon.maxEnergy());
+
+        double sx = width / (double) BARS_SOURCE_WIDTH;
+        double sy = height / (double) BARS_SOURCE_HEIGHT;
+
+        if (barsFrame != null) {
+            g.drawImage(barsFrame, x, y, width, height, null);
+        }
+
+        if (barsFill != null) {
+            int hpFx = x + (int) Math.round(BARS_HP_FILL.x * sx);
+            int hpFy = y + (int) Math.round(BARS_HP_FILL.y * sy);
+            int hpFw = (int) Math.round(BARS_HP_FILL.width * sx * hpFraction);
+            int hpFh = Math.max(1, (int) Math.round(BARS_HP_FILL.height * sy));
+            if (hpFw > 0) {
+                Rectangle oldClip = g.getClipBounds();
+                g.clipRect(hpFx, hpFy, hpFw, hpFh);
+                g.drawImage(barsFill, x, y, width, height, null);
+                g.setClip(oldClip);
+            }
+
+            int ulFx = x + (int) Math.round(BARS_ULTI_FILL.x * sx);
+            int ulFy = y + (int) Math.round(BARS_ULTI_FILL.y * sy);
+            int ulFw = (int) Math.round(BARS_ULTI_FILL.width * sx * energyFraction);
+            int ulFh = Math.max(1, (int) Math.round(BARS_ULTI_FILL.height * sy));
+            if (ulFw > 0) {
+                Rectangle oldClip = g.getClipBounds();
+                g.clipRect(ulFx, ulFy, ulFw, ulFh);
+                g.drawImage(barsFill, x, y, width, height, null);
+                g.setClip(oldClip);
+            }
+        }
 
         String health = player == null ? "HP 0 / " + maxHp
                 : "HP  " + player.hp + " / " + maxHp;
         if (player != null && player.shield > 0) health += "   +" + player.shield;
-        drawCenteredText(g, health, x + hpWidth / 2, hpY + 23, BAR_FONT, WHITE);
+        int hpCenterX = x + (int) Math.round((BARS_HP_FILL.x + BARS_HP_FILL.width / 2.0) * sx);
+        int hpCenterY = y + (int) Math.round((BARS_HP_FILL.y + BARS_HP_FILL.height / 2.0) * sy) + 4;
+        drawCenteredText(g, health, hpCenterX, hpCenterY, BAR_FONT, WHITE);
 
-        int energyX = x;
-        int energyWidth = 245;
-        int energyHeight = 24;
-        double energyFraction = weapon == null || weapon.maxEnergy() <= 0
-                ? 0 : clamp(weapon.energy() / weapon.maxEnergy());
-        drawBar(g, SHORT_BACKGROUND, SHORT_FILL, SHORT_FRAME,
-                energyX, energyY, energyWidth, energyHeight, energyFraction);
         String energy = weapon == null ? "ULTI  0%"
                 : "ULTI  " + (int) Math.round(energyFraction * 100) + "%";
-        drawCenteredText(g, energy, energyX + energyWidth / 2, energyY + 17, SMALL_FONT, WHITE);
+        int ulCenterX = x + (int) Math.round((BARS_ULTI_FILL.x + BARS_ULTI_FILL.width / 2.0) * sx);
+        int ulCenterY = y + (int) Math.round((BARS_ULTI_FILL.y + BARS_ULTI_FILL.height / 2.0) * sy) + 3;
+        drawCenteredText(g, energy, ulCenterX, ulCenterY, SMALL_FONT, WHITE);
 
-        drawGoldCounter(g, player, x + hpWidth + 8, hpY + 5);
+        drawGoldCounter(g, player, x + width + 6, y + (int) Math.round(BARS_HP_FILL.y * sy) - 6);
     }
 
     private void drawGoldCounter(Graphics2D g, Player player, int x, int y) {
@@ -310,90 +328,127 @@ final class CombatHud {
         g.setColor(oldColor);
     }
 
-    private void drawBar(Graphics2D g, Rectangle background, Rectangle fill, Rectangle frame,
-                         int x, int y, int width, int height, double fraction) {
-        drawRegion(g, bars, background, x, y, width, height);
-        int insetX = Math.max(18, width / 10);
-        int insetY = Math.max(5, height / 4);
-        int fillX = x + insetX;
-        int fillY = y + insetY;
-        int fillWidth = Math.max(0, width - insetX * 2);
-        int fillHeight = Math.max(1, height - insetY * 2);
-        int visibleWidth = (int) Math.round(fillWidth * fraction);
-        if (visibleWidth > 0 && bars != null) {
-            Rectangle oldClip = g.getClipBounds();
-            g.clipRect(fillX, fillY, visibleWidth, fillHeight);
-            drawRegion(g, bars, fill, fillX, fillY, fillWidth, fillHeight);
-            g.setClip(oldClip);
-        }
-        drawRegion(g, bars, frame, x, y, width, height);
-    }
+    private void drawWeaponSkillHud(Graphics2D g, WeaponManager weaponManager) {
+        if (weaponManager == null || weaponSkillHud == null) return;
+        int width = Math.min(HUD_WIDTH, GamePanel.GAME_WIDTH - 24);
+        double scale = width / (double) HUD_SOURCE_WIDTH;
+        int height = (int) Math.round(HUD_SOURCE_HEIGHT * scale);
+        int x = (GamePanel.GAME_WIDTH - width) / 2;
+        int y = GamePanel.GAME_HEIGHT - height - 3;
 
-    private void drawSkillHub(Graphics2D g, Weapon weapon, int x, int y, int width) {
-        if (weapon == null || hub == null) return;
-        double scale = width / (double) HUB_SOURCE_WIDTH;
-        int height = (int) Math.round(HUB_SOURCE_HEIGHT * scale);
         RenderingHints oldHints = g.getRenderingHints();
         try {
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                     RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            g.drawImage(hub, x, y, width, height, null);
+            g.drawImage(weaponSkillHud, x, y, width, height, null);
         } finally {
             g.setRenderingHints(oldHints);
         }
 
-        g.setFont(SLOT_FONT);
-        drawCenteredText(g, weapon.name(), x + (int) (width * .45), y + (int) (height * .265), SLOT_FONT, GOLD);
-        int count = Math.min(3, weapon.skills().size());
-        for (int i = 0; i < count; i++) {
-            Skill skill = weapon.skills().get(i);
-            int sx = x + (int) Math.round(SLOT_X[i] * scale);
-            int sy = y + (int) Math.round(SLOT_Y * scale);
-            int sw = (int) Math.round(SLOT_WIDTH[i] * scale);
-            int sh = (int) Math.round(SLOT_HEIGHT * scale);
-            drawSkillSlot(g, skill, KEYS[i], sx, sy, sw, sh);
+        List<Weapon> equipped = weaponManager.equipped();
+        int activeSlot = weaponManager.currentSlot();
+        for (int weaponIndex = 0; weaponIndex < WeaponManager.MAX_EQUIPPED; weaponIndex++) {
+            Weapon weapon = weaponIndex < equipped.size() ? equipped.get(weaponIndex) : null;
+            boolean active = weaponIndex + 1 == activeSlot;
+            int centerX = x + (int) Math.round(WEAPON_CENTER_X[weaponIndex] * scale);
+            drawWeaponCard(g, weaponManager, weapon, weaponIndex, active, centerX, y, scale);
+
+            if (weapon == null) continue;
+            List<Skill> skills = weapon.skills();
+            for (int skillIndex = 0; skillIndex < Math.min(3, skills.size()); skillIndex++) {
+                int slotIndex = weaponIndex * 3 + skillIndex;
+                int slotX = x + (int) Math.round(SKILL_X[slotIndex] * scale);
+                int slotY = y + (int) Math.round(SKILL_Y * scale);
+                int slotWidth = (int) Math.round(SKILL_WIDTH * scale);
+                int slotHeight = (int) Math.round(SKILL_HEIGHT * scale);
+                drawHudSkillSlot(g, skills.get(skillIndex), SKILL_KEYS[skillIndex],
+                        slotX, slotY, slotWidth, slotHeight, active);
+            }
         }
     }
 
-    private void drawSkillSlot(Graphics2D g, Skill skill, String key,
-                               int x, int y, int width, int height) {
-        int pad = Math.max(4, width / 24);
-        int innerX = x + pad;
-        int innerY = y + pad;
-        int innerWidth = width - pad * 2;
-        int innerHeight = height - pad * 2;
-        g.setColor(new Color(18, 13, 12, 184));
-        g.fillRoundRect(innerX, innerY, innerWidth, innerHeight, 10, 10);
+    private void drawWeaponCard(Graphics2D g, WeaponManager weaponManager, Weapon weapon,
+                                int slot, boolean active, int centerX, int hudY, double scale) {
+        Composite oldComposite = g.getComposite();
+        g.setComposite(AlphaComposite.SrcOver.derive(active ? 1f : .78f));
+        try {
+            int badgeWidth = Math.max(15, (int) Math.round(48 * scale));
+            int badgeHeight = Math.max(12, (int) Math.round(38 * scale));
+            int badgeX = centerX - (int) Math.round(112 * scale);
+            int badgeY = hudY + (int) Math.round(145 * scale);
+            g.setColor(active ? new Color(155, 35, 45, 245) : new Color(48, 34, 25, 235));
+            g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
+            g.setColor(active ? new Color(255, 218, 172) : GOLD);
+            g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
+            drawCenteredText(g, String.valueOf(slot + 1), badgeX + badgeWidth / 2,
+                    badgeY + badgeHeight - 3, KEY_FONT, WHITE);
 
-        int badgeWidth = Math.max(34, key.length() * 9 + 12);
-        int badgeHeight = Math.max(18, height / 4);
-        int badgeX = x + (width - badgeWidth) / 2;
-        int badgeY = y + Math.max(5, height / 10);
-        g.setColor(new Color(63, 31, 18, 235));
-        g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 8, 8);
-        g.setColor(GOLD);
-        g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 8, 8);
-        drawCenteredText(g, key, badgeX + badgeWidth / 2, badgeY + badgeHeight - 5, KEY_FONT, WHITE);
+            if (weapon == null) return;
+            BufferedImage icon = weaponManager.icon(weapon);
+            if (icon != null) {
+                int iconSize = Math.max(28, (int) Math.round(112 * scale));
+                drawFittedImage(g, icon, centerX - iconSize / 2,
+                        hudY + (int) Math.round(164 * scale), iconSize, iconSize);
+            }
 
-        String[] lines = wrapSkillName(skill.name(), Math.max(30, innerWidth - 12), g.getFontMetrics(SLOT_FONT));
-        FontMetrics metrics = g.getFontMetrics(SLOT_FONT);
-        int totalHeight = metrics.getHeight() * lines.length;
-        int textY = y + (int) (height * .73) - totalHeight / 2 + metrics.getAscent();
-        g.setFont(SLOT_FONT);
-        for (String line : lines) {
-            drawCenteredText(g, line, x + width / 2, textY, SLOT_FONT, WHITE);
-            textY += metrics.getHeight();
+            FontMetrics metrics = g.getFontMetrics(SLOT_FONT);
+            String[] lines = wrapSkillName(weapon.name(), Math.max(36, (int) Math.round(220 * scale)), metrics);
+            int baseline = hudY + (int) Math.round(302 * scale);
+            if (lines.length > 1) baseline -= metrics.getHeight() / 2;
+            for (String line : lines) {
+                drawCenteredText(g, line, centerX, baseline, SLOT_FONT, active ? GOLD : WHITE);
+                baseline += metrics.getHeight();
+            }
+        } finally {
+            g.setComposite(oldComposite);
         }
+    }
 
-        if (skill.cooldownFraction() > 0) {
-            int shadeHeight = (int) Math.round(innerHeight * clamp(skill.cooldownFraction()));
-            g.setColor(COOLDOWN_SHADE);
-            g.fillRoundRect(innerX, innerY + innerHeight - shadeHeight,
-                    innerWidth, shadeHeight, 8, 8);
-            String remaining = String.format("%.1f", skill.cooldownRemaining());
-            drawCenteredText(g, remaining, x + width / 2,
-                    y + height / 2 + g.getFontMetrics(KEY_FONT).getAscent() / 2,
+    private void drawFittedImage(Graphics2D g, BufferedImage image,
+                                 int x, int y, int maxWidth, int maxHeight) {
+        double scale = Math.min(maxWidth / (double) image.getWidth(), maxHeight / (double) image.getHeight());
+        int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
+        g.drawImage(image, x + (maxWidth - width) / 2, y + (maxHeight - height) / 2,
+                width, height, null);
+    }
+
+    private void drawHudSkillSlot(Graphics2D g, Skill skill, String key,
+                                  int x, int y, int width, int height, boolean active) {
+        Composite oldComposite = g.getComposite();
+        g.setComposite(AlphaComposite.SrcOver.derive(active ? 1f : .72f));
+        try {
+            if (skill.cooldownFraction() > 0) {
+                g.setColor(COOLDOWN_SHADE);
+                g.fillRoundRect(x + 3, y + 3, width - 6, height - 6, 7, 7);
+            }
+
+            int badgeWidth = Math.max(17, key.length() * 5 + 7);
+            int badgeHeight = 12;
+            int badgeX = x + (width - badgeWidth) / 2;
+            int badgeY = y + 3;
+            g.setColor(active ? new Color(91, 39, 30, 235) : new Color(38, 27, 28, 225));
+            g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
+            g.setColor(active ? GOLD : new Color(204, 172, 124));
+            g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
+            drawCenteredText(g, key, badgeX + badgeWidth / 2, badgeY + badgeHeight - 3,
                     KEY_FONT, WHITE);
+
+            String[] lines = wrapSkillName(skill.name(), Math.max(25, width - 8), g.getFontMetrics(SLOT_FONT));
+            FontMetrics metrics = g.getFontMetrics(SLOT_FONT);
+            int textY = y + height - 7 - metrics.getHeight() * lines.length + metrics.getAscent();
+            for (String line : lines) {
+                drawCenteredText(g, line, x + width / 2, textY, SLOT_FONT, WHITE);
+                textY += metrics.getHeight();
+            }
+
+            if (skill.cooldownFraction() > 0) {
+                String remaining = String.format("%.1f", skill.cooldownRemaining());
+                drawCenteredText(g, remaining, x + width / 2, y + height - 3,
+                        COOLDOWN_FONT, GOLD);
+            }
+        } finally {
+            g.setComposite(oldComposite);
         }
     }
 
@@ -408,37 +463,6 @@ final class CombatHud {
             else second = second.isEmpty() ? word : second + " " + word;
         }
         return second.isEmpty() ? new String[]{first} : new String[]{first, second};
-    }
-
-    private void drawWeaponSlots(Graphics2D g, WeaponManager weaponManager, int x, int y) {
-        java.util.List<Weapon> equipped = weaponManager.equipped();
-        int activeSlot = weaponManager.currentSlot();
-        Font oldFont = g.getFont();
-        Color oldColor = g.getColor();
-        Font slotFont = new Font(Font.SANS_SERIF, Font.BOLD, 10);
-        g.setFont(slotFont);
-        FontMetrics fm = g.getFontMetrics();
-
-        int curX = x;
-        int pillH = 22;
-        for (int i = 0; i < equipped.size(); i++) {
-            Weapon w = equipped.get(i);
-            if (w == null) continue;
-            boolean active = (i + 1) == activeSlot;
-            String label = (i + 1) + ". " + w.name();
-            int pillW = fm.stringWidth(label) + 14;
-
-            g.setColor(active ? new Color(63, 31, 18, 235) : new Color(14, 12, 18, 195));
-            g.fillRoundRect(curX, y, pillW, pillH, 6, 6);
-            g.setColor(active ? GOLD : new Color(110, 125, 145, 170));
-            g.drawRoundRect(curX, y, pillW, pillH, 6, 6);
-            g.setColor(active ? GOLD : WHITE);
-            g.drawString(label, curX + 7, y + 15);
-            curX += pillW + 5;
-        }
-
-        g.setFont(oldFont);
-        g.setColor(oldColor);
     }
 
     private void drawControlsHint(Graphics2D g, int screenWidth) {
@@ -470,14 +494,6 @@ final class CombatHud {
         g.drawString(text, x, baseline);
         g.setFont(oldFont);
         g.setColor(oldColor);
-    }
-
-    private void drawRegion(Graphics2D g, BufferedImage image, Rectangle source,
-                            int x, int y, int width, int height) {
-        if (image != null) {
-            g.drawImage(image, x, y, x + width, y + height,
-                    source.x, source.y, source.x + source.width, source.y + source.height, null);
-        }
     }
 
     private double clamp(double value) { return Math.max(0, Math.min(1, value)); }
