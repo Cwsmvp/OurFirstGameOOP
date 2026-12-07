@@ -6,16 +6,72 @@ import java.awt.Graphics2D;
 import java.awt.Polygon;
 import java.awt.RenderingHints;
 import java.awt.Stroke;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import javax.imageio.ImageIO;
 
 /**
  * Renders distinct mini icons for each Boss-Chest-exclusive Item in the HUD.
  */
 public final class ItemBadgeRenderer {
 
+    private static final Map<Item, BufferedImage> ICON_CACHE = new EnumMap<>(Item.class);
+    private static final Set<Item> LOAD_ATTEMPTED = EnumSet.noneOf(Item.class);
+
     private ItemBadgeRenderer() {}
+
+    private static BufferedImage getIcon(Item item) {
+        if (item == null) return null;
+        if (LOAD_ATTEMPTED.contains(item)) {
+            return ICON_CACHE.get(item);
+        }
+        LOAD_ATTEMPTED.add(item);
+        String fileName = item.name().toLowerCase(Locale.ROOT) + ".png";
+        BufferedImage loaded = null;
+        try (InputStream stream = ItemBadgeRenderer.class.getResourceAsStream("/items/" + fileName)) {
+            if (stream != null) {
+                loaded = ImageIO.read(stream);
+            }
+        } catch (IOException ignored) {
+        }
+        if (loaded == null) {
+            File file = new File("res/items/" + fileName);
+            if (file.isFile()) {
+                try {
+                    loaded = ImageIO.read(file);
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        if (loaded != null) {
+            ICON_CACHE.put(item, loaded);
+        }
+        return loaded;
+    }
 
     public static void drawIcon(Graphics2D g, Item item, int cx, int cy, int size) {
         if (item == null) return;
+        BufferedImage sprite = getIcon(item);
+        if (sprite != null) {
+            int drawSize = Math.max(size, (int) Math.round(size * 1.25));
+            Object oldInterp = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            try {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                g.drawImage(sprite, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize, null);
+            } finally {
+                if (oldInterp != null) {
+                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldInterp);
+                }
+            }
+            return;
+        }
         RenderingHints oldHints = g.getRenderingHints();
         Stroke oldStroke = g.getStroke();
         Color oldColor = g.getColor();
