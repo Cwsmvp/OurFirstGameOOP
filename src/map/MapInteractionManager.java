@@ -7,11 +7,21 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Consumer;
+import javax.imageio.ImageIO;
 
 import entity.Monster;
 import entity.Player;
@@ -33,6 +43,48 @@ import item.ItemBadgeRenderer;
 public final class MapInteractionManager {
 
     private static final Random RND = new Random();
+    private static final Map<String, BufferedImage> SPRITE_CACHE = new HashMap<>();
+    private static final Set<String> SPRITE_LOAD_ATTEMPTED = new HashSet<>();
+
+    private static BufferedImage loadSprite(String relativePath) {
+        if (relativePath == null) return null;
+        if (SPRITE_LOAD_ATTEMPTED.contains(relativePath)) {
+            return SPRITE_CACHE.get(relativePath);
+        }
+        SPRITE_LOAD_ATTEMPTED.add(relativePath);
+        BufferedImage loaded = null;
+        try (InputStream stream = MapInteractionManager.class.getResourceAsStream("/" + relativePath)) {
+            if (stream != null) {
+                loaded = ImageIO.read(stream);
+            }
+        } catch (IOException ignored) {
+        }
+        if (loaded == null) {
+            File file = new File("res/" + relativePath);
+            if (file.isFile()) {
+                try {
+                    loaded = ImageIO.read(file);
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        if (loaded != null) {
+            SPRITE_CACHE.put(relativePath, loaded);
+        }
+        return loaded;
+    }
+
+    private static void drawPixelSprite(Graphics2D g2, BufferedImage sprite, int x, int y, int w, int h) {
+        Object oldInterp = g2.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g2.drawImage(sprite, x, y, w, h, null);
+        } finally {
+            if (oldInterp != null) {
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldInterp);
+            }
+        }
+    }
     private static final Font PROMPT_FONT = new Font("SansSerif", Font.BOLD, 12);
     private static final Font FLOAT_FONT = new Font("SansSerif", Font.BOLD, 13);
 
@@ -151,6 +203,11 @@ public final class MapInteractionManager {
             g2.fillRect(ix - Math.max(2, sw - 2), gy - 2, Math.max(2, sw - 2) * 2 + 1, 4);
 
             // 2. Biểu tượng vật phẩm 16-bit Pixel Art:
+            BufferedImage dropSprite = loadSprite("items/drops/" + type.name().toLowerCase(Locale.ROOT) + ".png");
+            if (dropSprite != null) {
+                drawPixelSprite(g2, dropSprite, ix - 11, iy - 11, 22, 22);
+                return;
+            }
             switch (type) {
                 case HEART -> {
                     // TRÁI TIM 16-BIT (10x9 pixels)
@@ -380,6 +437,17 @@ public final class MapInteractionManager {
             g2.fillRect(cx - 16, cy + 9, 32, 3);
             g2.fillRect(cx - 13, cy + 8, 26, 5);
 
+            String chestPath = (isBossChest ? "objects/chest_boss_" : "objects/chest_normal_")
+                    + (opened ? "open.png" : "closed.png");
+            BufferedImage chestSprite = loadSprite(chestPath);
+            if (chestSprite != null) {
+                drawPixelSprite(g2, chestSprite, cx - 48, cy - 40, 96, 72);
+                if (canInteract && !opened) {
+                    drawPromptBadge(g2, cx, cy - 52, isBossChest ? "Rương Boss Hoàng Kim" : "Mở Rương Báu");
+                }
+                return;
+            }
+
             Color woodLight = isBossChest ? BOSS_WOOD_LIGHT : NORM_WOOD_LIGHT;
             Color woodMid   = isBossChest ? BOSS_WOOD_MID   : NORM_WOOD_MID;
             Color woodDark  = isBossChest ? BOSS_WOOD_DARK  : NORM_WOOD_DARK;
@@ -539,6 +607,22 @@ public final class MapInteractionManager {
             g2.setColor(new Color(0, 0, 0, 75));
             g2.fillRect(sx - 20, sy + 10, 40, 4);
             g2.fillRect(sx - 16, sy + 9, 32, 6);
+
+            String shrinePath = (type == ShrineType.HEALING_FOUNTAIN ? "objects/shrine_healing_" : "objects/shrine_fury_")
+                    + (used ? "used.png" : "active.png");
+            BufferedImage shrineSprite = loadSprite(shrinePath);
+            if (shrineSprite != null) {
+                if (type == ShrineType.HEALING_FOUNTAIN) {
+                    drawPixelSprite(g2, shrineSprite, sx - 64, sy - 44, 128, 76);
+                } else {
+                    drawPixelSprite(g2, shrineSprite, sx - 72, sy - 76, 144, 100);
+                }
+                if (canInteract && !used) {
+                    int badgeY = (type == ShrineType.HEALING_FOUNTAIN) ? (sy - 54) : (sy - 86);
+                    drawPromptBadge(g2, sx, badgeY, type.action);
+                }
+                return;
+            }
 
             if (type == ShrineType.HEALING_FOUNTAIN) {
                 // SUỐI SINH MỆNH 16-BIT (Bể đá chạm trổ chứa nước thần ngọc bích)
@@ -1028,6 +1112,17 @@ public final class MapInteractionManager {
 
             g2.setColor(new Color(0, 0, 0, 100));
             g2.fillOval(cx - 18, cy + 8, 36, 12);
+
+            String eventPath = "objects/events/event_" + variant.name().toLowerCase(Locale.ROOT)
+                    + (used ? "_used.png" : "_active.png");
+            BufferedImage eventSprite = loadSprite(eventPath);
+            if (eventSprite != null) {
+                drawPixelSprite(g2, eventSprite, cx - 48, drawY - 56, 96, 96);
+                if (canInteract && !used) {
+                    drawPromptBadge(g2, cx, drawY - 64, promptLabel());
+                }
+                return;
+            }
 
             switch (variant) {
                 case TREASURE -> {
