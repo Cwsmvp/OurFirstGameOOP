@@ -79,11 +79,11 @@ public class Necromancer extends Monster {
     // Vị trí vụ nổ được CHỐT ở frame này (~180ms sau khi bắt đầu niệm).
     // Từ lúc chốt đến frame gây sát thương (13) Player còn ~400ms để chạy ra khỏi chỗ đó.
     // Muốn dễ né hơn thì giảm số này, muốn khó hơn thì tăng.
-    private static final int SPAWN_LOCK_FRAME = 8;
+    private static final int SPAWN_LOCK_FRAME = 4;
 
     // Vụ nổ trúng nếu tâm Player cách điểm đã chốt không quá bán kính này
     /** He so phong rieng cho vu no tai cho Player (1.0 = nhu cu, 1.5 = to gap ruoi). */
-    private static final double SPAWN_EFFECT_SCALE = 2.0;
+    private static final double SPAWN_EFFECT_SCALE = 1.5;
     private static final double SPAWN_HIT_RADIUS = GamePanel.TILE_SIZE * 1.0 * SPAWN_EFFECT_SCALE;
 
     // ----- Tách frame Attack thành THÂN và LINH HỒN (đạn) -----

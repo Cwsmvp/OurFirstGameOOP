@@ -1,4 +1,3 @@
-
 package entity;
 
 import Main.GamePanel;
@@ -925,6 +924,6 @@ public class Kitsune extends Monster {
         drawBody(g2);
 
         // Cầu lửa vẽ sau thân Kitsune
-        drawProjectiles(g2);
+        drawUnscaled(g2, this::drawProjectiles);   // dan o toa do the gioi, khong bi phong theo quai
     }
 }

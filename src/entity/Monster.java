@@ -130,6 +130,15 @@ public class Monster implements CombatTarget {
     }
 
     /**
+     * true (mac dinh): PlayState phong quai theo he so chung (MONSTER_VISUAL_SCALE).
+     * Quai nao co logic tinh theo pixel tu kich thuoc sprite cua chinh no (vd StoneGolem: tam danh,
+     * diem no, vi tri chan) thi ghi de tra ve false de hinh ve va logic khong bi lech nhau.
+     */
+    public boolean usesGlobalVisualScale() {
+        return true;
+    }
+
+    /**
      * Ve mot hieu ung dang toa do THE GIOI (vd: cong spell tai cho player) ben trong monster.draw().
      * PlayState phong quai quanh chan, nen moi thu ve trong draw() deu bi phong theo va lech vi tri.
      * Ham nay huy phep phong do, de hieu ung nam dung toa do da cho.
@@ -1633,6 +1642,7 @@ public class Monster implements CombatTarget {
     /** visualScale: quai dang duoc ve phong to quanh chan bao nhieu lan, thanh mau duoc nang len tuong ung. */
     public final void drawHealthBarOverlay(Graphics2D g2, double visualScale) {
         if (!isAlive() || encounterBoss) return;
+        if (!usesGlobalVisualScale()) visualScale = 1.0;
 
         int barHeight = Math.max(9, healthBarWidth * (724 / 3) / 2172);
         int centerX = (int) Math.round(x());

@@ -1391,7 +1391,7 @@ public class Tengu extends Monster {
 
         // Sét vẽ sau cùng để nằm đè lên Player
         if (action == Action.LIGHTNING) {
-            drawLightning(g2, now);
+            drawUnscaled(g2, gg -> drawLightning(gg, now));   // set danh o toa do the gioi
         }
     }
 }

@@ -1476,6 +1476,11 @@ public final class GameMap {
         return out;
     }
 
+    /** Chinh giua phong (toa do the gioi, pixel): {x, y}. Dung de dat boss o giua phong boss. */
+    public double[] getRoomCenter(Room room) {
+        return new double[]{room.ccx * s, room.ccy * s};
+    }
+
     private Room roomAtMap(double x, double y) {
         return L.roomOf(x, y);
     }

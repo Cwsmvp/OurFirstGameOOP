@@ -170,7 +170,7 @@ public class KingLion extends Monster {
     // ==========================================
 
     // KingLion cao khoảng 100 px sprite, phóng 1.5 lần cho cỡ boss (khoảng 150 px)
-    private static final double DRAW_SCALE = 1.2;
+    private static final double DRAW_SCALE = 1.3;
 
     // Vẽ mượt hơn khi phóng không nguyên. Đặt false nếu muốn nét răng cưa kiểu pixel.
     private static final boolean SMOOTH_SCALING = false;
