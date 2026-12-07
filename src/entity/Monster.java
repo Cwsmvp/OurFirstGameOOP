@@ -1847,11 +1847,11 @@ public class Monster implements CombatTarget {
                 int count;
                 double speed, spread;
                 switch (encounterStage) {
-                    case 0 -> { count = isBossMonster ? 5 : 3; speed = 88.0; spread = 36.0; }
-                    case 1 -> { count = isBossMonster ? 7 : 5; speed = 105.0; spread = 46.0; }
-                    case 2 -> { count = isBossMonster ? 9 : 7; speed = 118.0; spread = 56.0; }
-                    case 3 -> { count = isBossMonster ? 11 : 9; speed = 132.0; spread = 68.0; }
-                    default -> { count = isBossMonster ? 13 : 11; speed = 145.0; spread = 80.0; }
+                    case 0 -> { count = isBossMonster ? 3 : 2; speed = 88.0; spread = 36.0; }
+                    case 1 -> { count = isBossMonster ? 5 : 3; speed = 105.0; spread = 46.0; }
+                    case 2 -> { count = isBossMonster ? 7 : 5; speed = 118.0; spread = 56.0; }
+                    case 3 -> { count = isBossMonster ? 8 : 6; speed = 132.0; spread = 68.0; }
+                    default -> { count = isBossMonster ? 10 : 8; speed = 145.0; spread = 80.0; }
                 }
                 EnemyBulletManager.spawnFan(mx, my, px, py, count, spread, speed, damage, core, glow);
             }
@@ -1859,24 +1859,24 @@ public class Monster implements CombatTarget {
                 // CHIÊU 2: VÒNG TRÒN / TINH TÚ / VÒNG KÉP 360° (Ring / Star Cross / Double Ring)
                 switch (encounterStage) {
                     case 0 -> {
-                        int count = isBossMonster ? 8 : 6;
+                        int count = isBossMonster ? 6 : 4;
                         EnemyBulletManager.spawnRing(mx, my, count, 0, 85.0, damage, core, glow);
                     }
                     case 1 -> {
-                        int branches = isBossMonster ? 10 : 8;
+                        int branches = isBossMonster ? 7 : 6;
                         EnemyBulletManager.spawnCross(mx, my, Math.atan2(py - my, px - mx), branches, 100.0, damage, core, glow);
                     }
                     case 2 -> {
-                        int count = isBossMonster ? 16 : 12;
+                        int count = isBossMonster ? 12 : 9;
                         EnemyBulletManager.spawnRing(mx, my, count, 0, 118.0, damage, core, glow);
                     }
                     case 3 -> {
-                        int count = isBossMonster ? 20 : 16;
+                        int count = isBossMonster ? 14 : 11;
                         EnemyBulletManager.spawnRing(mx, my, count, 0, 125.0, damage, core, glow);
-                        EnemyBulletManager.spawnFan(mx, my, px, py, 3, 22.0, 135.0, damage, core, glow);
+                        EnemyBulletManager.spawnFan(mx, my, px, py, 2, 22.0, 135.0, damage, core, glow);
                     }
                     default -> {
-                        int count = isBossMonster ? 20 : 16;
+                        int count = isBossMonster ? 14 : 11;
                         EnemyBulletManager.spawnDoubleRing(mx, my, count, 142.0, damage, core, glow);
                     }
                 }
@@ -1886,11 +1886,11 @@ public class Monster implements CombatTarget {
                 int count;
                 double speed;
                 switch (encounterStage) {
-                    case 0 -> { count = isBossMonster ? 9 : 6; speed = 86.0; }
-                    case 1 -> { count = isBossMonster ? 12 : 9; speed = 102.0; }
-                    case 2 -> { count = isBossMonster ? 16 : 13; speed = 118.0; }
-                    case 3 -> { count = isBossMonster ? 21 : 17; speed = 132.0; }
-                    default -> { count = isBossMonster ? 26 : 22; speed = 145.0; }
+                    case 0 -> { count = isBossMonster ? 6 : 4; speed = 86.0; }
+                    case 1 -> { count = isBossMonster ? 9 : 6; speed = 102.0; }
+                    case 2 -> { count = isBossMonster ? 12 : 9; speed = 118.0; }
+                    case 3 -> { count = isBossMonster ? 15 : 12; speed = 132.0; }
+                    default -> { count = isBossMonster ? 18 : 15; speed = 145.0; }
                 }
                 EnemyBulletManager.spawnChaoticShotgun(mx, my, px, py, count, speed, damage, core, glow);
             }
@@ -1899,11 +1899,11 @@ public class Monster implements CombatTarget {
                 int count, bounces;
                 double speed, spread;
                 switch (encounterStage) {
-                    case 0 -> { count = isBossMonster ? 5 : 3; bounces = 1; speed = 86.0; spread = 36.0; }
-                    case 1 -> { count = isBossMonster ? 6 : 4; bounces = 1; speed = 102.0; spread = 44.0; }
-                    case 2 -> { count = isBossMonster ? 7 : 5; bounces = 2; speed = 115.0; spread = 50.0; }
-                    case 3 -> { count = isBossMonster ? 9 : 7; bounces = 2; speed = 128.0; spread = 58.0; }
-                    default -> { count = isBossMonster ? 11 : 9; bounces = 3; speed = 140.0; spread = 66.0; }
+                    case 0 -> { count = isBossMonster ? 3 : 2; bounces = 1; speed = 86.0; spread = 36.0; }
+                    case 1 -> { count = isBossMonster ? 4 : 3; bounces = 1; speed = 102.0; spread = 44.0; }
+                    case 2 -> { count = isBossMonster ? 5 : 4; bounces = 2; speed = 115.0; spread = 50.0; }
+                    case 3 -> { count = isBossMonster ? 7 : 5; bounces = 2; speed = 128.0; spread = 58.0; }
+                    default -> { count = isBossMonster ? 8 : 6; bounces = 3; speed = 140.0; spread = 66.0; }
                 }
                 EnemyBulletManager.spawnBouncingFan(mx, my, px, py, count, spread, speed, damage, core, glow, bounces);
             }
@@ -1912,11 +1912,11 @@ public class Monster implements CombatTarget {
                 int count;
                 double speed;
                 switch (encounterStage) {
-                    case 0 -> { count = isBossMonster ? 14 : 10; speed = 88.0; }
-                    case 1 -> { count = isBossMonster ? 18 : 14; speed = 105.0; }
-                    case 2 -> { count = isBossMonster ? 22 : 18; speed = 120.0; }
-                    case 3 -> { count = isBossMonster ? 30 : 24; speed = 130.0; }
-                    default -> { count = isBossMonster ? 38 : 30; speed = 145.0; }
+                    case 0 -> { count = isBossMonster ? 10 : 7; speed = 88.0; }
+                    case 1 -> { count = isBossMonster ? 13 : 10; speed = 105.0; }
+                    case 2 -> { count = isBossMonster ? 16 : 13; speed = 120.0; }
+                    case 3 -> { count = isBossMonster ? 21 : 17; speed = 130.0; }
+                    default -> { count = isBossMonster ? 26 : 21; speed = 145.0; }
                 }
                 EnemyBulletManager.spawnSpiral(mx, my, count, Math.atan2(py - my, px - mx), speed, damage, core, glow);
             }
