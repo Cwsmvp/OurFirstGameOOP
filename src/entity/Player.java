@@ -233,6 +233,23 @@ public class Player {
         return items;
     }
 
+    public double getCurrentMoveSpeed() {
+        double base = (keyHandler != null && keyHandler.isRunPressed()) ? RUN_SPEED : WALK_SPEED;
+        return base * items.getMoveSpeedMultiplier(activeWeapon);
+    }
+
+    public double getAllyDamageMultiplier() {
+        return Math.max(1.0, items.getDamageDealtMultiplier(activeWeapon));
+    }
+
+    public double getAllyIncomingDamageMultiplier() {
+        return Math.min(1.0, items.getIncomingDamageMultiplier(activeWeapon));
+    }
+
+    public int getAllyFlatDamageReduction() {
+        return items.getFlatDamageReduction();
+    }
+
     public void setActiveWeapon(Weapon weapon) {
         this.activeWeapon = weapon;
     }

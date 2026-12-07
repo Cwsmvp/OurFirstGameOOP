@@ -1092,13 +1092,14 @@ public class Monster implements CombatTarget {
     // =====================================
 
     public int getCurrentAttackDamage() {
-
-        // Máu dưới 50% thì sát thương tăng 10%
-        if (hp * 2 < maxHp) {
-            return (int) Math.round(attackDamage * 1.1);
+        int base = (hp * 2 < maxHp) ? (int) Math.round(attackDamage * 1.1) : attackDamage;
+        if (ally) {
+            Player owner = allyOwner != null ? allyOwner : player;
+            if (owner != null) {
+                base = Math.max(1, (int) Math.round(base * owner.getAllyDamageMultiplier()));
+            }
         }
-
-        return attackDamage;
+        return base;
     }
 
     // =====================================
@@ -1109,6 +1110,15 @@ public class Monster implements CombatTarget {
 
         if (damage <= 0 || hp <= 0) {
             return;
+        }
+
+        if (ally) {
+            Player owner = allyOwner != null ? allyOwner : player;
+            if (owner != null) {
+                damage = (int) Math.ceil(damage * owner.getAllyIncomingDamageMultiplier());
+                damage = Math.max(0, damage - owner.getAllyFlatDamageReduction());
+                if (damage <= 0) return;
+            }
         }
 
         hp -= damage;
@@ -1142,18 +1152,25 @@ public class Monster implements CombatTarget {
         boolean wasAlly = this.ally;
         this.ally = ally;
         if (ally) {
+            if (this.player != null && this.player != allyTargetProxy) {
+                this.allyOwner = this.player;
+            }
             this.encounterBoss = false;
             this.isBossMonster = false;
             this.bulletHellCharging = false;
             this.state = MonsterState.IDLE;
             if (!wasAlly) {
-                scaleStats(2.6, 2.0);
+                scaleStats(3.0, 2.2);
             }
         }
     }
 
     public boolean isAlly() {
         return ally;
+    }
+
+    public boolean usesGlobalVisualScale() {
+        return true;
     }
 
     public void teleportAllyTo(double feetX, double feetY) {
@@ -1203,6 +1220,7 @@ public class Monster implements CombatTarget {
         return null;
     }
 
+    private Player allyOwner;
     private Player allyTargetProxy;
     private boolean allyNativeUpdating;
 
@@ -1212,6 +1230,9 @@ public class Monster implements CombatTarget {
 
     public void updateAsAlly(double dt, java.util.List<Monster> enemies, java.util.List<Monster> allies) {
         if (!ally) return;
+        if (player != null && player != allyTargetProxy) {
+            allyOwner = player;
+        }
         boolean ccLocked = prepareCombatEffects(dt);
         if (hp <= 0 || state == MonsterState.DEAD) {
             hp = 0;
@@ -1342,7 +1363,7 @@ public class Monster implements CombatTarget {
 
         boolean moving = false;
         if ((dist > stopDist || !hasLos) && (!hasLos || allyAttackAnimTimer <= 0)) {
-            double moveStep = Math.max(2.2, speed * 1.45) * dt * 60.0;
+            double moveStep = effectiveSpeed() * dt * 60.0;
             double step = hasLos ? Math.min(dist - stopDist, moveStep) : moveStep;
             if (step > 0.5 && dist > 1e-4) {
                 double baseAngle = Math.atan2(dy, dx);
@@ -1525,7 +1546,14 @@ public class Monster implements CombatTarget {
 
     private int effectiveSpeed() {
         double slow = combatStatuses.magnitude(StatusEffect.Type.SLOW);
-        return Math.max(1, (int) Math.round(speed * Math.max(.1, 1 - slow)));
+        double baseSpeed = speed;
+        if (ally) {
+            Player owner = allyOwner != null ? allyOwner : player;
+            if (owner != null) {
+                baseSpeed = owner.getCurrentMoveSpeed();
+            }
+        }
+        return Math.max(1, (int) Math.round(baseSpeed * Math.max(.1, 1 - slow)));
     }
 
     // =====================================
