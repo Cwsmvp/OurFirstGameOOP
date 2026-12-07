@@ -277,7 +277,15 @@ public class PlayState extends GameState {
         int count = room.isBoss() ? 1 : MonsterCatalog.monsterCount(room.getType(), wave);
         List<Monster> list = new ArrayList<>();
         int index = 0;
-        for (double[] point : gameMap.getSpawnPoints(room, count)) {
+        List<double[]> spawnPoints = gameMap.getSpawnPoints(room, count);
+        if (room.isBoss()) {
+            // Boss xuat hien o chinh giua phong (neu giua phong bi vat can thi dung diem ngau nhien nhu cu)
+            double[] center = gameMap.getRoomCenter(room);
+            if (gameMap.canStand(center[0], center[1], 12)) {
+                spawnPoints = java.util.Collections.singletonList(center);
+            }
+        }
+        for (double[] point : spawnPoints) {
             boolean mainBoss = room.isBoss() && index == 0;
             // Man 5, dot 2: dam bao co it nhat 1 boss cu (quai to) trong moi phong thuong
             boolean forceBig = !room.isBoss() && level >= 4 && wave >= 1 && index == 0;
@@ -778,9 +786,12 @@ public class PlayState extends GameState {
                 ruyiClone.draw(world);
                 for (Monster ally : tamedAllies) {
                     if (ally.isAlive()) {
-                        world.setColor(new Color(80, 235, 210, 120));
+                        world.setColor(RuyiClone.AURA_GOLD);
                         world.fillOval((int) Math.round(ally.feetX() - 16), (int) Math.round(ally.feetY() - 6), 32, 12);
-                        drawMonster(world, ally);
+                        double anchorX = ally.x + GamePanel.TILE_SIZE / 2.0;
+                        double anchorY = ally.y + GamePanel.TILE_SIZE;
+                        RuyiClone.drawTintedGold(world, anchorX - 240, anchorY - 380, 480, 480,
+                                g -> drawMonster(g, ally));
                     }
                 }
                 mapInteraction.draw(world, player.getX() + GamePanel.TILE_SIZE / 2.0, player.getY() + GamePanel.TILE_SIZE / 2.0, weaponManager);
@@ -1228,7 +1239,9 @@ public class PlayState extends GameState {
             double anchorX = monster.x + GamePanel.TILE_SIZE / 2.0;
             double anchorY = monster.y + GamePanel.TILE_SIZE;
             g.translate(anchorX, anchorY);
-            double scale = MONSTER_VISUAL_SCALE * (monster.isEncounterBoss() ? 1.20 : 1.0);
+            double scale = monster.usesGlobalVisualScale()
+                    ? MONSTER_VISUAL_SCALE * (monster.isEncounterBoss() ? 1.20 : 1.0)
+                    : 1.0;
             g.scale(scale, scale);
             g.translate(-anchorX, -anchorY);
             monster.setVisualScale(scale);   // hitbox phong theo hinh

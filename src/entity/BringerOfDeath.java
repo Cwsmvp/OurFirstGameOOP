@@ -133,7 +133,8 @@ public class BringerOfDeath extends Monster {
     // ==========================================
 
     private static final double DRAW_SCALE = 2.0;
-    private static final double SPELL_SCALE = 2.0;
+    /** Do phong cua cong spell (2.0 = co goc; 3.3 = to bang luc truoc khi sua loi lech). Ban kinh sat thuong tu theo. */
+    private static final double SPELL_SCALE = 3.3;
 
     private static final int GROUND_OFFSET = 0;
 
@@ -150,7 +151,7 @@ public class BringerOfDeath extends Monster {
     private static final int SPELL_HIT_FRAME = 8;
 
     // Bán kính vùng sát thương của spell
-    private static final double SPELL_RADIUS = GamePanel.TILE_SIZE * 1.0;
+    private static final double SPELL_RADIUS = GamePanel.TILE_SIZE * 1.0 * (SPELL_SCALE / 2.0);
 
     // Sau khi hiện lại: đòn đánh kế tiếp mạnh hơn và gây choáng
     private static final double EMPOWERED_DAMAGE_MULTIPLIER = 1.5;
@@ -841,7 +842,12 @@ public class BringerOfDeath extends Monster {
     // 14. DRAW
     // ==========================================
 
+    // Cong spell nam o toa do the gioi (tam Player), khong duoc bi phong theo quai
     private void drawSpells(Graphics2D g2) {
+        drawUnscaled(g2, this::paintSpells);
+    }
+
+    private void paintSpells(Graphics2D g2) {
 
         long now = now();
 
