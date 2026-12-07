@@ -1344,6 +1344,13 @@ public class StoneGolem extends Monster {
     // 16. VÙNG TẤN CÔNG
     // ==========================================
 
+    // Toan bo logic cua Golem (tam danh, diem no, vi tri chan, duong bay canh tay) tinh theo pixel
+    // tu DRAW_SCALE cua chinh no. Neu PlayState phong them thi hinh bi lech khoi logic nen khong phong.
+    @Override
+    public boolean usesGlobalVisualScale() {
+        return false;
+    }
+
     // Golem tự quyết định khi nào đánh, nên không cho Monster chuyển sang ATTACK
     // (nếu không Monster sẽ tự gây sát thương cận chiến theo chu kỳ riêng)
     @Override
