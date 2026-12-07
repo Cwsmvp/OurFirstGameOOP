@@ -2,6 +2,8 @@ package entity.weapons;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
@@ -16,14 +18,14 @@ final class WeaponResources {
         try {
             var stream = owner.getResourceAsStream(resource);
             if (stream != null) {
-                try (stream) {
-                    data.load(stream);
+                try (var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                    data.load(reader);
                 }
             } else {
                 Path file = Path.of("res" + resource);
                 if (Files.isRegularFile(file)) {
-                    try (var input = Files.newInputStream(file)) {
-                        data.load(input);
+                    try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                        data.load(reader);
                     }
                 }
             }

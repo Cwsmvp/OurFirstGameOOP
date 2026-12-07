@@ -148,8 +148,8 @@ public final class MonsterCatalog {
     public static Monster createSummonedBoss(int bossIndex, GamePanel game, Player player, int x, int y) {
         int k = Math.max(0, Math.min(SUMMONED_BOSS_COUNT - 1, bossIndex));
         Monster monster = create(LEVEL_BOSSES[k], game, player, x, y);
-        monster.scaleForEncounter(4, true, k);
-        monster.scaleStats(SUMMONED_BOSS_STAT_MULT, SUMMONED_BOSS_STAT_MULT);
+        monster.scaleForEncounter(4, false, k);
+        monster.scaleStats(0.75, 0.70);
         return monster;
     }
 

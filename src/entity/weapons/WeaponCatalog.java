@@ -2,6 +2,7 @@ package entity.weapons;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
@@ -30,8 +31,8 @@ public final class WeaponCatalog {
 
     private void load(Path file) {
         Properties data = new Properties();
-        try (var input = Files.newInputStream(file)) {
-            data.load(input);
+        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            data.load(reader);
             String className = data.getProperty("weapon.class");
             int slot = Integer.parseInt(data.getProperty("weapon.slot", "1"));
             if (className == null || className.isBlank() || slot < 1 || slot > 9) {

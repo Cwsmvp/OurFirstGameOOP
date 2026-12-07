@@ -57,6 +57,11 @@ public final class ItemInventory {
         return order.isEmpty();
     }
 
+    public void clear() {
+        counts.clear();
+        order.clear();
+    }
+
     /** Returns an ordered snapshot of owned items and their stack counts. */
     public Map<Item, Integer> entries() {
         Map<Item, Integer> snapshot = new LinkedHashMap<>();

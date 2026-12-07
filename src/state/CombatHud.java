@@ -47,7 +47,7 @@ final class CombatHud {
     private static final Color SHADOW = new Color(12, 8, 8, 205);
     private static final Color COOLDOWN_SHADE = new Color(6, 7, 12, 178);
     private static final Font BAR_FONT = new Font(Font.SERIF, Font.BOLD, 12);
-    private static final Font SLOT_FONT = new Font(Font.SERIF, Font.BOLD, 10);
+    private static final Font SLOT_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 10);
     private static final Font KEY_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 8);
     private static final Font SMALL_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 9);
 

@@ -357,7 +357,7 @@ public class Monster implements CombatTarget {
     // =====================================
 
     public void update() {
-        if (ally) return;
+        if (ally && !allyNativeUpdating) return;
 
         // Đang pause: đồng hồ không chạy, mọi bộ đếm đứng yên
         if (isGamePaused()) {
@@ -1139,12 +1139,16 @@ public class Monster implements CombatTarget {
     }
 
     public void setAlly(boolean ally) {
+        boolean wasAlly = this.ally;
         this.ally = ally;
         if (ally) {
             this.encounterBoss = false;
             this.isBossMonster = false;
             this.bulletHellCharging = false;
             this.state = MonsterState.IDLE;
+            if (!wasAlly) {
+                scaleStats(2.6, 2.0);
+            }
         }
     }
 
@@ -1199,8 +1203,16 @@ public class Monster implements CombatTarget {
         return null;
     }
 
+    private Player allyTargetProxy;
+    private boolean allyNativeUpdating;
+
     public void updateAsAlly(double dt, java.util.List<Monster> enemies) {
+        updateAsAlly(dt, enemies, null);
+    }
+
+    public void updateAsAlly(double dt, java.util.List<Monster> enemies, java.util.List<Monster> allies) {
         if (!ally) return;
+        boolean ccLocked = prepareCombatEffects(dt);
         if (hp <= 0 || state == MonsterState.DEAD) {
             hp = 0;
             if (state != MonsterState.DEAD) {
@@ -1238,15 +1250,58 @@ public class Monster implements CombatTarget {
         }
         allyTarget = nearest;
 
-        double targetX;
-        double targetY;
         boolean hasEnemy = nearest != null;
         if (hasEnemy) {
-            targetX = nearest.feetX();
-            targetY = nearest.feetY();
-        } else if (player != null) {
-            targetX = player.getX() + GamePanel.TILE_SIZE / 2.0;
-            targetY = player.getY() + GamePanel.TILE_SIZE / 2.0;
+            Player realPlayer = this.player;
+            try {
+                if (allyTargetProxy == null) {
+                    allyTargetProxy = new Player(null) {
+                        @Override public double getX() {
+                            return allyTarget != null ? allyTarget.feetX() - GamePanel.TILE_SIZE / 2.0 : 0;
+                        }
+                        @Override public double getY() {
+                            return allyTarget != null ? allyTarget.feetY() - GamePanel.TILE_SIZE / 2.0 : 0;
+                        }
+                        @Override public void takeDamage(int damage) {
+                            if (allyTarget != null && allyTarget.isAlive()) {
+                                allyTarget.takeDamage(damage);
+                            }
+                        }
+                        @Override public void knockback(int dx, int dy) {
+                            if (allyTarget != null && allyTarget.isAlive()) {
+                                allyTarget.tryMove(dx, dy);
+                            }
+                        }
+                    };
+                }
+                this.player = allyTargetProxy;
+                this.allyNativeUpdating = true;
+                this.update();
+            } finally {
+                this.allyNativeUpdating = false;
+                this.player = realPlayer;
+            }
+            return;
+        }
+        if (ccLocked) {
+            syncAllyVisuals(false);
+            return;
+        }
+
+        double targetX;
+        double targetY;
+        if (player != null) {
+            double px = player.getX() + GamePanel.TILE_SIZE / 2.0;
+            double py = player.getY() + GamePanel.TILE_SIZE / 2.0;
+            if (allies != null && allies.size() > 1) {
+                int idx = Math.max(0, allies.indexOf(this));
+                double angle = (2.0 * Math.PI * idx) / allies.size();
+                targetX = px + Math.cos(angle) * 58.0;
+                targetY = py + Math.sin(angle) * 58.0;
+            } else {
+                targetX = px;
+                targetY = py;
+            }
         } else {
             return;
         }
@@ -1260,10 +1315,29 @@ public class Monster implements CombatTarget {
                 || gp.getGameMap().hasLineOfSight(feetX(), feetY(), targetX, targetY);
         double stopDist = hasEnemy
                 ? (hasLos ? Math.max(28.0, attackRange * 0.75) : 12.0)
-                : 56.0;
+                : (allies != null && allies.size() > 1 ? 14.0 : 56.0);
 
         if (dx != 0 || dy != 0) {
             facingAngle = Math.atan2(dy, dx);
+        }
+
+        // Lực đẩy tách nhau giữa các đồng minh để không đứng trùng thành 1 cục
+        if (allies != null && allies.size() > 1) {
+            double sepX = 0, sepY = 0;
+            for (Monster other : allies) {
+                if (other == null || other == this || !other.isAlive()) continue;
+                double odx = feetX() - other.feetX();
+                double ody = feetY() - other.feetY();
+                double od = Math.hypot(odx, ody);
+                if (od > 0.001 && od < 38.0) {
+                    double push = (38.0 - od) / 38.0 * 2.5;
+                    sepX += (odx / od) * push;
+                    sepY += (ody / od) * push;
+                }
+            }
+            if (sepX != 0 || sepY != 0) {
+                tryMove((int) Math.round(sepX), (int) Math.round(sepY));
+            }
         }
 
         boolean moving = false;
@@ -1321,8 +1395,24 @@ public class Monster implements CombatTarget {
         isBossMonster = boss;
         bulletHellCooldownTimer = 1.0 + Math.random() * 2.8;
         bulletHellCharging = false;
-        double hpScale = boss ? 1.45 + stage * .13 + bossPhase * .20 : 1.0 + stage * .10;
-        double damageScale = boss ? 1.25 + stage * .10 + bossPhase * .20 : 1.0 + stage * .07;
+        double hpScale = boss
+                ? (1.50 + stage * 0.28 + bossPhase * 0.20)
+                : switch (stage) {
+                    case 0 -> 1.00;
+                    case 1 -> 1.25;
+                    case 2 -> 1.55;
+                    case 3 -> 1.90;
+                    default -> 2.35;
+                };
+        double damageScale = boss
+                ? (1.20 + stage * 0.14 + bossPhase * 0.15)
+                : switch (stage) {
+                    case 0 -> 1.00;
+                    case 1 -> 1.12;
+                    case 2 -> 1.26;
+                    case 3 -> 1.42;
+                    default -> 1.60;
+                };
         maxHp = Math.max(1, (int) Math.round(maxHp * hpScale));
         hp = maxHp;
         attackDamage = Math.max(1, (int) Math.round(attackDamage * damageScale));
@@ -1764,10 +1854,10 @@ public class Monster implements CombatTarget {
         new Color(255, 90, 30)
     };
 
-    private static final int[] STAGE_BASE_DAMAGES = {5, 7, 9, 12, 15};
+    private static final int[] STAGE_BASE_DAMAGES = {5, 7, 9, 11, 13};
 
     private void updateBulletHell(double dt) {
-        if (player == null || hp <= 0 || state == MonsterState.DEAD) {
+        if (ally || player == null || hp <= 0 || state == MonsterState.DEAD) {
             bulletHellCharging = false;
             return;
         }
@@ -1792,15 +1882,15 @@ public class Monster implements CombatTarget {
                 bulletHellCharging = false;
                 fireBulletHellAttack(mx, my, px, py);
 
-                // Thời gian hồi chiêu tiếp theo phân bổ theo độ khó từ DỄ đến KHÓ (màn dễ ít chiêu, màn khó nhiều chiêu):
+                // Thời gian hồi chiêu tiếp theo phân bổ theo độ khó từ DỄ đến KHÓ (giãn nhịp màn 4-5 để né được):
                 double nextCooldown = switch (encounterStage) {
-                    case 0 -> 4.2 + Math.random() * 1.5; // Màn 0: 4.2s - 5.7s (thong thả, ít tung chiêu)
-                    case 1 -> 3.4 + Math.random() * 1.2; // Màn 1: 3.4s - 4.6s
-                    case 2 -> 2.7 + Math.random() * 1.0; // Màn 2: 2.7s - 3.7s
-                    case 3 -> 2.1 + Math.random() * 0.8; // Màn 3: 2.1s - 2.9s
-                    default -> 1.6 + Math.random() * 0.7;// Màn 4: 1.6s - 2.3s (dày đặc, tung chiêu liên tục)
+                    case 0 -> 4.6 + Math.random() * 1.4; // Màn 0: 4.6s - 6.0s
+                    case 1 -> 4.0 + Math.random() * 1.2; // Màn 1: 4.0s - 5.2s
+                    case 2 -> 3.5 + Math.random() * 1.1; // Màn 2: 3.5s - 4.6s
+                    case 3 -> 3.1 + Math.random() * 1.0; // Màn 3: 3.1s - 4.1s
+                    default -> 2.8 + Math.random() * 0.9;// Màn 4: 2.8s - 3.7s
                 };
-                if (isBossMonster) nextCooldown *= 0.70;
+                if (isBossMonster) nextCooldown *= 0.80;
                 bulletHellCooldownTimer = nextCooldown;
             }
         } else {
@@ -1814,11 +1904,11 @@ public class Monster implements CombatTarget {
 
     private double getBulletHellChargeDuration() {
         double base = switch (encounterStage) {
-            case 0 -> 0.70; // Màn dễ tụ lực lâu hơn để người chơi kịp nhận biết và né
-            case 1 -> 0.60;
-            case 2 -> 0.52;
-            case 3 -> 0.45;
-            default -> 0.40;
+            case 0 -> 0.75; // Màn dễ tụ lực lâu hơn để người chơi kịp nhận biết và né
+            case 1 -> 0.68;
+            case 2 -> 0.60;
+            case 3 -> 0.54;
+            default -> 0.50;
         };
         return isBossMonster ? base * 0.85 : base;
     }
@@ -1848,10 +1938,10 @@ public class Monster implements CombatTarget {
                 double speed, spread;
                 switch (encounterStage) {
                     case 0 -> { count = isBossMonster ? 3 : 2; speed = 88.0; spread = 36.0; }
-                    case 1 -> { count = isBossMonster ? 5 : 3; speed = 105.0; spread = 46.0; }
-                    case 2 -> { count = isBossMonster ? 7 : 5; speed = 118.0; spread = 56.0; }
-                    case 3 -> { count = isBossMonster ? 8 : 6; speed = 132.0; spread = 68.0; }
-                    default -> { count = isBossMonster ? 10 : 8; speed = 145.0; spread = 80.0; }
+                    case 1 -> { count = isBossMonster ? 4 : 3; speed = 102.0; spread = 44.0; }
+                    case 2 -> { count = isBossMonster ? 5 : 4; speed = 114.0; spread = 52.0; }
+                    case 3 -> { count = isBossMonster ? 6 : 4; speed = 124.0; spread = 60.0; }
+                    default -> { count = isBossMonster ? 7 : 5; speed = 132.0; spread = 68.0; }
                 }
                 EnemyBulletManager.spawnFan(mx, my, px, py, count, spread, speed, damage, core, glow);
             }
@@ -1863,21 +1953,21 @@ public class Monster implements CombatTarget {
                         EnemyBulletManager.spawnRing(mx, my, count, 0, 85.0, damage, core, glow);
                     }
                     case 1 -> {
-                        int branches = isBossMonster ? 7 : 6;
-                        EnemyBulletManager.spawnCross(mx, my, Math.atan2(py - my, px - mx), branches, 100.0, damage, core, glow);
+                        int branches = isBossMonster ? 6 : 5;
+                        EnemyBulletManager.spawnCross(mx, my, Math.atan2(py - my, px - mx), branches, 98.0, damage, core, glow);
                     }
                     case 2 -> {
-                        int count = isBossMonster ? 12 : 9;
-                        EnemyBulletManager.spawnRing(mx, my, count, 0, 118.0, damage, core, glow);
+                        int count = isBossMonster ? 10 : 7;
+                        EnemyBulletManager.spawnRing(mx, my, count, 0, 114.0, damage, core, glow);
                     }
                     case 3 -> {
-                        int count = isBossMonster ? 14 : 11;
-                        EnemyBulletManager.spawnRing(mx, my, count, 0, 125.0, damage, core, glow);
-                        EnemyBulletManager.spawnFan(mx, my, px, py, 2, 22.0, 135.0, damage, core, glow);
+                        int count = isBossMonster ? 11 : 8;
+                        EnemyBulletManager.spawnRing(mx, my, count, 0, 120.0, damage, core, glow);
+                        EnemyBulletManager.spawnFan(mx, my, px, py, 2, 22.0, 128.0, damage, core, glow);
                     }
                     default -> {
-                        int count = isBossMonster ? 14 : 11;
-                        EnemyBulletManager.spawnDoubleRing(mx, my, count, 142.0, damage, core, glow);
+                        int count = isBossMonster ? 10 : 7;
+                        EnemyBulletManager.spawnDoubleRing(mx, my, count, 130.0, damage, core, glow);
                     }
                 }
             }
@@ -1886,11 +1976,11 @@ public class Monster implements CombatTarget {
                 int count;
                 double speed;
                 switch (encounterStage) {
-                    case 0 -> { count = isBossMonster ? 6 : 4; speed = 86.0; }
-                    case 1 -> { count = isBossMonster ? 9 : 6; speed = 102.0; }
-                    case 2 -> { count = isBossMonster ? 12 : 9; speed = 118.0; }
-                    case 3 -> { count = isBossMonster ? 15 : 12; speed = 132.0; }
-                    default -> { count = isBossMonster ? 18 : 15; speed = 145.0; }
+                    case 0 -> { count = isBossMonster ? 5 : 3; speed = 86.0; }
+                    case 1 -> { count = isBossMonster ? 7 : 5; speed = 100.0; }
+                    case 2 -> { count = isBossMonster ? 9 : 7; speed = 114.0; }
+                    case 3 -> { count = isBossMonster ? 11 : 8; speed = 124.0; }
+                    default -> { count = isBossMonster ? 12 : 9; speed = 134.0; }
                 }
                 EnemyBulletManager.spawnChaoticShotgun(mx, my, px, py, count, speed, damage, core, glow);
             }
@@ -1900,10 +1990,10 @@ public class Monster implements CombatTarget {
                 double speed, spread;
                 switch (encounterStage) {
                     case 0 -> { count = isBossMonster ? 3 : 2; bounces = 1; speed = 86.0; spread = 36.0; }
-                    case 1 -> { count = isBossMonster ? 4 : 3; bounces = 1; speed = 102.0; spread = 44.0; }
-                    case 2 -> { count = isBossMonster ? 5 : 4; bounces = 2; speed = 115.0; spread = 50.0; }
-                    case 3 -> { count = isBossMonster ? 7 : 5; bounces = 2; speed = 128.0; spread = 58.0; }
-                    default -> { count = isBossMonster ? 8 : 6; bounces = 3; speed = 140.0; spread = 66.0; }
+                    case 1 -> { count = isBossMonster ? 4 : 3; bounces = 1; speed = 100.0; spread = 42.0; }
+                    case 2 -> { count = isBossMonster ? 4 : 3; bounces = 2; speed = 112.0; spread = 48.0; }
+                    case 3 -> { count = isBossMonster ? 5 : 4; bounces = 2; speed = 122.0; spread = 54.0; }
+                    default -> { count = isBossMonster ? 6 : 4; bounces = 2; speed = 130.0; spread = 60.0; }
                 }
                 EnemyBulletManager.spawnBouncingFan(mx, my, px, py, count, spread, speed, damage, core, glow, bounces);
             }
@@ -1912,11 +2002,11 @@ public class Monster implements CombatTarget {
                 int count;
                 double speed;
                 switch (encounterStage) {
-                    case 0 -> { count = isBossMonster ? 10 : 7; speed = 88.0; }
-                    case 1 -> { count = isBossMonster ? 13 : 10; speed = 105.0; }
-                    case 2 -> { count = isBossMonster ? 16 : 13; speed = 120.0; }
-                    case 3 -> { count = isBossMonster ? 21 : 17; speed = 130.0; }
-                    default -> { count = isBossMonster ? 26 : 21; speed = 145.0; }
+                    case 0 -> { count = isBossMonster ? 8 : 6; speed = 88.0; }
+                    case 1 -> { count = isBossMonster ? 10 : 8; speed = 102.0; }
+                    case 2 -> { count = isBossMonster ? 12 : 10; speed = 116.0; }
+                    case 3 -> { count = isBossMonster ? 14 : 11; speed = 124.0; }
+                    default -> { count = isBossMonster ? 16 : 13; speed = 132.0; }
                 }
                 EnemyBulletManager.spawnSpiral(mx, my, count, Math.atan2(py - my, px - mx), speed, damage, core, glow);
             }

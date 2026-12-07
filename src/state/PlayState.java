@@ -397,7 +397,7 @@ public class PlayState extends GameState {
         }
     }
 
-    private void debugKillRoomMonsters() {
+    void debugKillRoomMonsters() {
         int killed = 0;
         Room room = gameMap.getActiveRoom();
         if (room != null && roomMonsters.containsKey(room)) {
@@ -506,13 +506,122 @@ public class PlayState extends GameState {
         return new double[]{px, py};
     }
 
-    private void jumpToLevel(int targetLevel) {
+    void jumpToLevel(int targetLevel) {
         if (targetLevel < 0 || targetLevel >= 5) return;
         finished = false;
         showLargeMap = false;
         gameMap.jumpToLevel(targetLevel);
-        mapMessage = "Ctrl+Shift: Đã chuyển nhanh sang Màn " + (targetLevel + 1) + " · " + gameMap.getLevelName();
+        mapMessage = "Đã chuyển nhanh sang Màn " + (targetLevel + 1) + " · " + gameMap.getLevelName();
         messageSeconds = 3.5;
+    }
+
+    GameMap getGameMap() { return gameMap; }
+    WeaponManager getWeaponManager() { return weaponManager; }
+    boolean isDrawHitboxes() { return drawHitboxes; }
+
+    void openDebugMenu() {
+        Player player = gsm.gp.getPlayer();
+        if (player != null) {
+            weaponManager.onPause(wielderView, context);
+        }
+        requestSlowMotion(0, 1);
+        cancelMouseInput();
+        gsm.changeState(new DebugMenuState(gsm, this));
+    }
+
+    boolean debugToggleInvincible() {
+        Player p = gsm.gp.getPlayer();
+        if (p == null) return false;
+        p.setInvincible(!p.isInvincible());
+        mapMessage = "Debug: Bất tử " + (p.isInvincible() ? "BẬT" : "TẮT");
+        messageSeconds = 2.5;
+        return p.isInvincible();
+    }
+
+    boolean debugToggleHitboxes() {
+        drawHitboxes = !drawHitboxes;
+        context.setDrawHitboxes(drawHitboxes);
+        mapMessage = "Debug: Hitbox " + (drawHitboxes ? "BẬT" : "TẮT");
+        messageSeconds = 2.5;
+        return drawHitboxes;
+    }
+
+    void debugHealAll() {
+        weaponManager.debugFillEnergy();
+        Player player = gsm.gp.getPlayer();
+        if (player != null) {
+            player.hp = player.getMaxHp();
+            player.shield = player.getMaxShield();
+        }
+        mapMessage = "Debug: Đã hồi đầy HP, Giáp, Kỹ năng & Ulti!";
+        messageSeconds = 2.5;
+    }
+
+    void debugGiveGold(int amount) {
+        Player player = gsm.gp.getPlayer();
+        if (player != null) {
+            player.addGold(amount);
+            mapMessage = "Debug: +" + amount + " Vàng";
+            messageSeconds = 2.5;
+        }
+    }
+
+    void debugEquipWeapon(int catalogSlot) {
+        Weapon w = weaponManager.getCatalog().get(catalogSlot);
+        if (w == null) return;
+        weaponManager.replaceWeapon(weaponManager.currentSlot() - 1, w);
+        syncWeaponAndItemSynergies(gsm.gp.getPlayer());
+        mapMessage = "Debug: Đã trang bị " + w.name() + " vào ô " + weaponManager.currentSlot();
+        messageSeconds = 2.5;
+    }
+
+    void debugGrantItem(item.Item item) {
+        Player player = gsm.gp.getPlayer();
+        if (player == null || item == null) return;
+        player.grantItem(item);
+        syncWeaponAndItemSynergies(player);
+        mapMessage = "Debug: Đã nhận " + item.displayName();
+        messageSeconds = 2.5;
+    }
+
+    void debugClearItems() {
+        Player player = gsm.gp.getPlayer();
+        if (player == null) return;
+        player.getItems().clear();
+        player.hp = Math.min(player.hp, player.getMaxHp());
+        player.shield = Math.min(player.shield, player.getMaxShield());
+        syncWeaponAndItemSynergies(player);
+        mapMessage = "Debug: Đã xóa toàn bộ Item";
+        messageSeconds = 2.5;
+    }
+
+    void debugSpawnAlly() {
+        Player player = gsm.gp.getPlayer();
+        if (player == null) return;
+        Monster ally = MonsterCatalog.createEncounter(gameMap.getLevel(), false, 0, gsm.gp, player,
+                (int) Math.round(player.getX() + GamePanel.TILE_SIZE),
+                (int) Math.round(player.getY()));
+        ally.setAlly(true);
+        tamedAllies.add(ally);
+        mapMessage = "Debug: Đã triệu hồi quái đồng minh!";
+        messageSeconds = 2.5;
+    }
+
+    void debugTeleportToBossRoom() {
+        Player player = gsm.gp.getPlayer();
+        if (player == null) return;
+        for (Room room : gameMap.getRooms()) {
+            if (room.isBoss()) {
+                int ts = gameMap.getTileSize();
+                double cx = (room.getTileX() + room.getTileWidth() / 2.0) * ts;
+                double cy = (room.getTileY() + room.getTileHeight() / 2.0) * ts;
+                player.teleport(cx - GamePanel.TILE_SIZE / 2.0, cy - GamePanel.TILE_SIZE * 0.75);
+                updateCamera();
+                mapMessage = "Debug: Đã dịch chuyển tới phòng Boss!";
+                messageSeconds = 2.5;
+                return;
+            }
+        }
     }
 
     private void updateCamera() {
@@ -609,7 +718,7 @@ public class PlayState extends GameState {
         }
         gsm.gp.updateMonsters();
         for (Monster ally : tamedAllies) {
-            ally.updateAsAlly(simulationDelta, gsm.gp.getMonsters());
+            ally.updateAsAlly(simulationDelta, gsm.gp.getMonsters(), tamedAllies);
         }
         EnemyBulletManager.update(simulationDelta, player, gameMap, effects);
         refreshCombatTargets();
@@ -1025,6 +1134,7 @@ public class PlayState extends GameState {
             }
         } else if(k==KeyEvent.VK_Q){if(!playerStunned() && !showLargeMap)weaponManager.cast(1,wielderView);
         } else if(k==ULTIMATE_KEY){if(!playerStunned() && !showLargeMap)weaponManager.cast(2,wielderView);
+        } else if(k==KeyEvent.VK_F1){openDebugMenu();
         } else if(k==KeyEvent.VK_F3){drawHitboxes=!drawHitboxes;context.setDrawHitboxes(drawHitboxes);
         } else if(k==KeyEvent.VK_F4){
             weaponManager.debugFillEnergy();
