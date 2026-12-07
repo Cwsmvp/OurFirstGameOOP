@@ -10,6 +10,7 @@ import state.GameStateManager;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -19,9 +20,13 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GraphicsConfiguration;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
 
 /**
  * Cập nhật và vẽ game trên Swing event dispatch thread.
@@ -58,6 +63,9 @@ public class GamePanel extends JPanel {
     private long fpsSampleNanos;
     private int frameCount;
     private int currentFps;
+    private boolean fullscreen;
+    private Rectangle windowedBounds;
+    private final BufferedImage backBuffer = new BufferedImage(GAME_WIDTH, GAME_HEIGHT, BufferedImage.TYPE_INT_ARGB);
 
     public GamePanel() {
         setPreferredSize(new Dimension(GAME_WIDTH, GAME_HEIGHT));
@@ -315,6 +323,70 @@ public class GamePanel extends JPanel {
         menuEffectsEnabled = enabled;
     }
 
+    public boolean isFullscreen() {
+        return fullscreen;
+    }
+
+    public void toggleFullscreen() {
+        setFullscreen(!fullscreen);
+    }
+
+    /** Chuyển đổi qua lại giữa chế độ cửa sổ và Borderless Fullscreen, giữ focus đầu vào. */
+    public void setFullscreen(boolean enable) {
+        Window w = SwingUtilities.getWindowAncestor(this);
+        if (!(w instanceof JFrame frame) || fullscreen == enable) return;
+        fullscreen = enable;
+        if (enable) {
+            windowedBounds = frame.getBounds();
+        }
+        frame.dispose();
+        frame.setUndecorated(enable);
+        if (enable) {
+            frame.setResizable(false);
+            GraphicsConfiguration gc = frame.getGraphicsConfiguration();
+            Rectangle screenBounds = gc != null
+                    ? gc.getBounds()
+                    : new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
+            frame.setBounds(screenBounds);
+            frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
+        } else {
+            frame.setExtendedState(JFrame.NORMAL);
+            frame.setResizable(false);
+            if (windowedBounds != null) {
+                frame.setBounds(windowedBounds);
+            } else {
+                frame.pack();
+                frame.setLocationRelativeTo(null);
+            }
+        }
+        frame.setVisible(true);
+        frame.toFront();
+        requestFocusInWindow();
+        SwingUtilities.invokeLater(this::requestFocusInWindow);
+    }
+
+    /** Quy đổi tọa độ X từ màn hình thực (sau letterbox/scale) về tọa độ logic của game. */
+    public int toGameX(int screenX) {
+        int panelW = getWidth();
+        int panelH = getHeight();
+        if (panelW <= 0 || panelH <= 0) return screenX;
+        double scale = Math.min(panelW / (double) GAME_WIDTH, panelH / (double) GAME_HEIGHT);
+        int drawW = Math.max(1, (int) Math.round(GAME_WIDTH * scale));
+        int offsetX = (panelW - drawW) / 2;
+        return (int) Math.floor((screenX - offsetX) * (double) GAME_WIDTH / drawW);
+    }
+
+    /** Quy đổi tọa độ Y từ màn hình thực (sau letterbox/scale) về tọa độ logic của game. */
+    public int toGameY(int screenY) {
+        int panelW = getWidth();
+        int panelH = getHeight();
+        if (panelW <= 0 || panelH <= 0) return screenY;
+        double scale = Math.min(panelW / (double) GAME_WIDTH, panelH / (double) GAME_HEIGHT);
+        int drawH = Math.max(1, (int) Math.round(GAME_HEIGHT * scale));
+        int offsetY = (panelH - drawH) / 2;
+        return (int) Math.floor((screenY - offsetY) * (double) GAME_HEIGHT / drawH);
+    }
+
     public void quitGame() {
         stopGameLoop();
         Window window = SwingUtilities.getWindowAncestor(this);
@@ -384,8 +456,11 @@ public class GamePanel extends JPanel {
         if (gameTimer.isRunning()) {
             frameCount++;
         }
-        Graphics2D drawing = (Graphics2D) graphics.create();
+
+        Graphics2D drawing = backBuffer.createGraphics();
         try {
+            drawing.setColor(new Color(72, 72, 72));
+            drawing.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
             drawing.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                     RenderingHints.VALUE_ANTIALIAS_OFF);
             drawing.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
@@ -404,6 +479,26 @@ public class GamePanel extends JPanel {
             }
         } finally {
             drawing.dispose();
+        }
+
+        Graphics2D screen = (Graphics2D) graphics.create();
+        try {
+            int panelW = getWidth();
+            int panelH = getHeight();
+            screen.setColor(Color.BLACK);
+            screen.fillRect(0, 0, panelW, panelH);
+
+            double scale = Math.min(panelW / (double) GAME_WIDTH, panelH / (double) GAME_HEIGHT);
+            int drawW = Math.max(1, (int) Math.round(GAME_WIDTH * scale));
+            int drawH = Math.max(1, (int) Math.round(GAME_HEIGHT * scale));
+            int offsetX = (panelW - drawW) / 2;
+            int offsetY = (panelH - drawH) / 2;
+
+            screen.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            screen.drawImage(backBuffer, offsetX, offsetY, drawW, drawH, null);
+        } finally {
+            screen.dispose();
         }
     }
 }

@@ -82,6 +82,10 @@ public class KeyHandler implements KeyListener, FocusListener {
             default:
                 break;
         }
+        if (firstPress && event.getKeyCode() == KeyEvent.VK_F11 && gameStateManager != null && gameStateManager.gp != null) {
+            gameStateManager.gp.toggleFullscreen();
+            return;
+        }
         if (firstPress && gameStateManager != null) {
             gameStateManager.keyPressed(event.getKeyCode());
         }

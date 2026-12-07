@@ -1655,9 +1655,66 @@ public final class MapInteractionManager {
         if (room == null) return;
         double cx = (room.getTileX() + room.getTileWidth() / 2.0) * tileSize;
         double cy = (room.getTileY() + room.getTileHeight() / 2.0) * tileSize;
-        chests.add(new Chest(cx - 34, cy, false));
-        eventNodes.add(new EventNode(cx + 34, cy, Room.EventVariant.SUPPLY));
+        double minSeparation = tileSize * 3.5; // > 65 + 70 interact radii so hitboxes never overlap
+        double[] chestPos = findWalkableTutorialSpot(room, tileSize,
+                cx - 2.0 * tileSize, cy - 1.5 * tileSize, Double.NaN, Double.NaN, 0);
+        double[] supplyPos = findWalkableTutorialSpot(room, tileSize,
+                cx + 2.0 * tileSize, cy - 1.5 * tileSize, chestPos[0], chestPos[1], minSeparation);
+        chests.add(new Chest(chestPos[0], chestPos[1], false));
+        eventNodes.add(new EventNode(supplyPos[0], supplyPos[1], Room.EventVariant.SUPPLY));
         addFloatingText(cx, cy - 35, "Xuất hiện Rương thường & Hộp Tiếp Tế!", new Color(115, 245, 175));
+    }
+
+    private double[] findWalkableTutorialSpot(Room room, int tileSize, double targetX, double targetY,
+                                              double avoidX, double avoidY, double minSep) {
+        if (isValidTutorialSpot(room, tileSize, targetX, targetY, avoidX, avoidY, minSep)) {
+            return new double[]{targetX, targetY};
+        }
+        int minCol = room.getTileX() + 2;
+        int maxCol = room.getTileX() + room.getTileWidth() - 3;
+        int minRow = room.getTileY() + 2;
+        int maxRow = room.getTileY() + room.getTileHeight() - 3;
+        double bestX = targetX;
+        double bestY = targetY;
+        double bestDist = Double.POSITIVE_INFINITY;
+        for (int row = minRow; row <= maxRow; row++) {
+            for (int col = minCol; col <= maxCol; col++) {
+                double wx = (col + 0.5) * tileSize;
+                double wy = (row + 0.5) * tileSize;
+                if (!isValidTutorialSpot(room, tileSize, wx, wy, avoidX, avoidY, minSep)) continue;
+                double d = Math.hypot(wx - targetX, wy - targetY);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestX = wx;
+                    bestY = wy;
+                }
+            }
+        }
+        return new double[]{bestX, bestY};
+    }
+
+    private boolean isValidTutorialSpot(Room room, int tileSize, double wx, double wy,
+                                        double avoidX, double avoidY, double minSep) {
+        if (minSep > 0 && !Double.isNaN(avoidX) && Math.hypot(wx - avoidX, wy - avoidY) < minSep) {
+            return false;
+        }
+        for (TutorialSign sign : tutorialSigns) {
+            if (Math.hypot(wx - sign.x, wy - sign.y) < tileSize * 2.0) return false;
+        }
+        // Keep clear of the horizontal door centerline near room left/right edges
+        double doorY = (room.getTileY() + room.getTileHeight() / 2.0) * tileSize;
+        double leftDoorX = (room.getTileX() + 1.5) * tileSize;
+        double rightDoorX = (room.getTileX() + room.getTileWidth() - 1.5) * tileSize;
+        if (Math.hypot(wx - leftDoorX, wy - doorY) < tileSize * 2.0
+                || Math.hypot(wx - rightDoorX, wy - doorY) < tileSize * 2.0) {
+            return false;
+        }
+        if (currentGameMap != null) {
+            int col = (int) Math.floor(wx / tileSize);
+            int row = (int) Math.floor(wy / tileSize);
+            return currentGameMap.isWalkableTile(col, row) && currentGameMap.canStand(wx, wy, 20);
+        }
+        return true;
     }
 
     public void onTutorialBossCleared(Room room, int tileSize) {

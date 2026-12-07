@@ -1082,7 +1082,7 @@ public class PlayState extends GameState {
         if (occupants == null) return;
         for (Monster monster : occupants) {
             if (!monster.isEncounterBoss() || !monster.isAlive()) continue;
-            int width = Math.min(760, GamePanel.GAME_WIDTH - 120);
+            int width = Math.min(380, (GamePanel.GAME_WIDTH - 120) / 2);
             int x = (GamePanel.GAME_WIDTH - width) / 2;
             MonsterHealthBar.drawBoss(g, x, 12, width, monster.getHpPercentage() / 100.0);
             return;

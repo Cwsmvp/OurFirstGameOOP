@@ -30,7 +30,7 @@ import java.util.Map;
 final class CombatHud {
     private static final int HUD_SOURCE_WIDTH = 2172;
     private static final int HUD_SOURCE_HEIGHT = 724;
-    private static final int HUD_WIDTH = 760;
+    private static final int HUD_WIDTH = 456;
     private static final int[] WEAPON_CENTER_X = {526, 1086, 1647};
     private static final int[] SKILL_X = {283, 448, 614, 843, 1010, 1177, 1403, 1570, 1737};
     private static final int SKILL_Y = 405;
@@ -48,9 +48,9 @@ final class CombatHud {
     private static final Color SHADOW = new Color(12, 8, 8, 205);
     private static final Color COOLDOWN_SHADE = new Color(6, 7, 12, 178);
     private static final Font BAR_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 10);
-    private static final Font SLOT_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 8);
-    private static final Font KEY_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 7);
-    private static final Font COOLDOWN_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 9);
+    private static final Font SLOT_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 6);
+    private static final Font KEY_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 5);
+    private static final Font COOLDOWN_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 6);
     private static final Font SMALL_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 9);
 
     private final BufferedImage weaponSkillHud = load("/ui/weapon_skill_hud.png");
@@ -372,27 +372,29 @@ final class CombatHud {
         Composite oldComposite = g.getComposite();
         g.setComposite(AlphaComposite.SrcOver.derive(active ? 1f : .78f));
         try {
-            int badgeWidth = Math.max(15, (int) Math.round(48 * scale));
-            int badgeHeight = Math.max(12, (int) Math.round(38 * scale));
+            int badgeWidth = Math.max(10, (int) Math.round(48 * scale));
+            int badgeHeight = Math.max(7, (int) Math.round(38 * scale));
             int badgeX = centerX - (int) Math.round(112 * scale);
             int badgeY = hudY + (int) Math.round(145 * scale);
             g.setColor(active ? new Color(155, 35, 45, 245) : new Color(48, 34, 25, 235));
-            g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
+            g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 4, 4);
             g.setColor(active ? new Color(255, 218, 172) : GOLD);
-            g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
+            g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 4, 4);
+            FontMetrics keyMetrics = g.getFontMetrics(KEY_FONT);
+            int keyBaseline = badgeY + (badgeHeight + keyMetrics.getAscent() - keyMetrics.getDescent()) / 2;
             drawCenteredText(g, String.valueOf(slot + 1), badgeX + badgeWidth / 2,
-                    badgeY + badgeHeight - 3, KEY_FONT, WHITE);
+                    keyBaseline, KEY_FONT, WHITE);
 
             if (weapon == null) return;
             BufferedImage icon = weaponManager.icon(weapon);
             if (icon != null) {
-                int iconSize = Math.max(28, (int) Math.round(112 * scale));
+                int iconSize = Math.max(17, (int) Math.round(112 * scale));
                 drawFittedImage(g, icon, centerX - iconSize / 2,
                         hudY + (int) Math.round(164 * scale), iconSize, iconSize);
             }
 
             FontMetrics metrics = g.getFontMetrics(SLOT_FONT);
-            String[] lines = wrapSkillName(weapon.name(), Math.max(36, (int) Math.round(220 * scale)), metrics);
+            String[] lines = wrapSkillName(weapon.name(), Math.max(22, (int) Math.round(220 * scale)), metrics);
             int baseline = hudY + (int) Math.round(302 * scale);
             if (lines.length > 1) baseline -= metrics.getHeight() / 2;
             for (String line : lines) {
@@ -409,8 +411,15 @@ final class CombatHud {
         double scale = Math.min(maxWidth / (double) image.getWidth(), maxHeight / (double) image.getHeight());
         int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
         int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
-        g.drawImage(image, x + (maxWidth - width) / 2, y + (maxHeight - height) / 2,
-                width, height, null);
+        RenderingHints oldHints = g.getRenderingHints();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g.drawImage(image, x + (maxWidth - width) / 2, y + (maxHeight - height) / 2,
+                    width, height, null);
+        } finally {
+            g.setRenderingHints(oldHints);
+        }
     }
 
     private void drawHudSkillSlot(Graphics2D g, Skill skill, String key,
@@ -420,23 +429,25 @@ final class CombatHud {
         try {
             if (skill.cooldownFraction() > 0) {
                 g.setColor(COOLDOWN_SHADE);
-                g.fillRoundRect(x + 3, y + 3, width - 6, height - 6, 7, 7);
+                g.fillRoundRect(x + 2, y + 2, width - 4, height - 4, 5, 5);
             }
 
-            int badgeWidth = Math.max(17, key.length() * 5 + 7);
-            int badgeHeight = 12;
+            int badgeWidth = Math.max(11, (int) Math.round((key.length() * 5 + 7) * 0.6));
+            int badgeHeight = 7;
             int badgeX = x + (width - badgeWidth) / 2;
-            int badgeY = y + 3;
+            int badgeY = y + 2;
             g.setColor(active ? new Color(91, 39, 30, 235) : new Color(38, 27, 28, 225));
-            g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
+            g.fillRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 4, 4);
             g.setColor(active ? GOLD : new Color(204, 172, 124));
-            g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5);
-            drawCenteredText(g, key, badgeX + badgeWidth / 2, badgeY + badgeHeight - 3,
+            g.drawRoundRect(badgeX, badgeY, badgeWidth, badgeHeight, 4, 4);
+            FontMetrics keyMetrics = g.getFontMetrics(KEY_FONT);
+            int keyBaseline = badgeY + (badgeHeight + keyMetrics.getAscent() - keyMetrics.getDescent()) / 2;
+            drawCenteredText(g, key, badgeX + badgeWidth / 2, keyBaseline,
                     KEY_FONT, WHITE);
 
-            String[] lines = wrapSkillName(skill.name(), Math.max(25, width - 8), g.getFontMetrics(SLOT_FONT));
             FontMetrics metrics = g.getFontMetrics(SLOT_FONT);
-            int textY = y + height - 7 - metrics.getHeight() * lines.length + metrics.getAscent();
+            String[] lines = wrapSkillName(skill.name(), Math.max(15, width - 5), metrics);
+            int textY = y + height - 5 - metrics.getHeight() * lines.length + metrics.getAscent();
             for (String line : lines) {
                 drawCenteredText(g, line, x + width / 2, textY, SLOT_FONT, WHITE);
                 textY += metrics.getHeight();
@@ -444,7 +455,7 @@ final class CombatHud {
 
             if (skill.cooldownFraction() > 0) {
                 String remaining = String.format("%.1f", skill.cooldownRemaining());
-                drawCenteredText(g, remaining, x + width / 2, y + height - 3,
+                drawCenteredText(g, remaining, x + width / 2, y + height - 2,
                         COOLDOWN_FONT, GOLD);
             }
         } finally {

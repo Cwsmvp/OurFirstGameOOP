@@ -37,8 +37,13 @@ public class MouseHandler implements MouseListener, MouseMotionListener, FocusLi
 
     @Override
     public void mouseMoved(MouseEvent event) {
-        mouseX = event.getX();
-        mouseY = event.getY();
+        if (gameStateManager != null && gameStateManager.gp != null) {
+            mouseX = gameStateManager.gp.toGameX(event.getX());
+            mouseY = gameStateManager.gp.toGameY(event.getY());
+        } else {
+            mouseX = event.getX();
+            mouseY = event.getY();
+        }
         if (gameStateManager != null) {
             gameStateManager.mouseMoved(mouseX, mouseY);
         }
