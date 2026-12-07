@@ -36,6 +36,10 @@ public class GameStateManager {
         currentState.draw(g2);
     }
 
+    public void drawHud(Graphics2D g2) {
+        currentState.drawHud(g2);
+    }
+
     public void keyPressed(int k) {
         currentState.keyPressed(k);
     }

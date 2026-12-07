@@ -877,7 +877,12 @@ public class PlayState extends GameState {
                 flash.fillRect(0, 0, GamePanel.GAME_WIDTH, GamePanel.GAME_HEIGHT);
             } finally { flash.dispose(); }
         }
-        // 8. HUD: screen-space, drawn after all camera-space layers.
+    }
+
+    @Override
+    public void drawHud(Graphics2D g2) {
+        // 8. HUD: screen-space, drawn directly at panel resolution after pixel-art blit.
+        Player player = gsm.gp.getPlayer();
         drawBossHealthBar(g2);
         if (player != null) hud.draw(g2, weaponManager, player);
 
@@ -908,6 +913,7 @@ public class PlayState extends GameState {
         g2.drawString("[M] Xem bản đồ lớn", MM_X + 8, MM_Y + MM_SIZE + 32);
 
         if (messageSeconds > 0 || finished) {
+            g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
             int width = g2.getFontMetrics().stringWidth(mapMessage) + 24;
             int x = (GamePanel.GAME_WIDTH - width) / 2;
             g2.setColor(new Color(10, 12, 18, 240));

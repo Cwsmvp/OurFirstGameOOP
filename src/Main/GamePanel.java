@@ -470,13 +470,6 @@ public class GamePanel extends JPanel {
             drawing.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
                     RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
             gameStateManager.draw(drawing);
-            if (showFps) {
-                drawing.setColor(new Color(5, 15, 25, 210));
-                drawing.fillRoundRect(14, 14, 82, 28, 10, 10);
-                drawing.setFont(new Font(Font.MONOSPACED, Font.BOLD, 12));
-                drawing.setColor(new Color(166, 235, 196));
-                drawing.drawString("FPS " + currentFps, 26, 33);
-            }
         } finally {
             drawing.dispose();
         }
@@ -497,6 +490,25 @@ public class GamePanel extends JPanel {
             screen.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                     RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
             screen.drawImage(backBuffer, offsetX, offsetY, drawW, drawH, null);
+
+            // Vẽ HUD & text trực tiếp ở độ phân giải thực của panel với khử răng cưa cho chữ
+            screen.setClip(offsetX, offsetY, drawW, drawH);
+            screen.translate(offsetX, offsetY);
+            screen.scale(drawW / (double) GAME_WIDTH, drawH / (double) GAME_HEIGHT);
+            screen.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            screen.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            screen.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            gameStateManager.drawHud(screen);
+            if (showFps) {
+                screen.setColor(new Color(5, 15, 25, 210));
+                screen.fillRoundRect(14, 14, 82, 28, 10, 10);
+                screen.setFont(new Font(Font.MONOSPACED, Font.BOLD, 12));
+                screen.setColor(new Color(166, 235, 196));
+                screen.drawString("FPS " + currentFps, 26, 33);
+            }
         } finally {
             screen.dispose();
         }

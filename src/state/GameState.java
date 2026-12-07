@@ -11,6 +11,11 @@ public abstract class GameState {
 
     public abstract void update(double deltaSeconds);
     public abstract void draw(Graphics2D g2);
+
+    /** Vẽ lớp HUD/UI ở độ phân giải thực của panel (tách khỏi buffer pixel art). */
+    public void drawHud(Graphics2D g2) {
+    }
+
     public abstract void keyPressed(int k);
     public abstract void keyReleased(int k);
 
