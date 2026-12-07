@@ -58,6 +58,12 @@ public final class MapInteractionManager {
         }
     }
 
+    private static final double COIN_MAGNET_RADIUS = 225.0; // ~4.7 tiles (48px/tile)
+    private static final double COIN_MAGNET_MIN_SPEED = 460.0;
+    private static final double COIN_MAGNET_ACCEL_BONUS = 260.0;
+    private static final double DEFAULT_MAGNET_RADIUS = 75.0;
+    private static final double DEFAULT_MAGNET_SPEED = 280.0;
+
     public static final class LootDrop {
         public double x, y, z;
         public double vx, vy, vz;
@@ -66,6 +72,7 @@ public final class MapInteractionManager {
         public double life = 35.0;
         public double animTimer = RND.nextDouble() * 6.28;
         public boolean collected = false;
+        private boolean magnetActive = false;
 
         public LootDrop(double x, double y, DropType type) {
             this(x, y, type, type == DropType.COIN ? 15 : 0);
@@ -107,12 +114,23 @@ public final class MapInteractionManager {
                 x += vx * dt;
                 y += vy * dt;
 
-                // Hiệu ứng nam châm hút về người chơi khi lại gần
+                // Hiệu ứng nam châm hút về người chơi khi lại gần (bay thẳng xuyên tường/vật cản)
                 double dx = px - x;
                 double dy = py - y;
                 double dist = Math.hypot(dx, dy);
-                if (dist < 75.0 && dist > 1.0) {
-                    double pull = (75.0 - dist) / 75.0 * 280.0;
+                if (type == DropType.COIN) {
+                    if (dist < COIN_MAGNET_RADIUS) {
+                        magnetActive = true;
+                    }
+                    if (magnetActive && dist > 1.0) {
+                        double closeness = Math.max(0.0, Math.min(1.0, 1.0 - dist / COIN_MAGNET_RADIUS));
+                        double pull = COIN_MAGNET_MIN_SPEED + closeness * COIN_MAGNET_ACCEL_BONUS;
+                        double step = Math.min(dist, pull * dt);
+                        x += (dx / dist) * step;
+                        y += (dy / dist) * step;
+                    }
+                } else if (dist < DEFAULT_MAGNET_RADIUS && dist > 1.0) {
+                    double pull = (DEFAULT_MAGNET_RADIUS - dist) / DEFAULT_MAGNET_RADIUS * DEFAULT_MAGNET_SPEED;
                     x += (dx / dist) * pull * dt;
                     y += (dy / dist) * pull * dt;
                 }

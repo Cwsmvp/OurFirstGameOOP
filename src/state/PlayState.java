@@ -667,9 +667,12 @@ public class PlayState extends GameState {
                 ruyiClone.draw(world);
                 for (Monster ally : tamedAllies) {
                     if (ally.isAlive()) {
-                        world.setColor(new Color(80, 235, 210, 120));
+                        world.setColor(RuyiClone.AURA_GOLD);
                         world.fillOval((int) Math.round(ally.feetX() - 16), (int) Math.round(ally.feetY() - 6), 32, 12);
-                        drawMonster(world, ally);
+                        double anchorX = ally.x + GamePanel.TILE_SIZE / 2.0;
+                        double anchorY = ally.y + GamePanel.TILE_SIZE;
+                        RuyiClone.drawTintedGold(world, anchorX - 240, anchorY - 380, 480, 480,
+                                g -> drawMonster(g, ally));
                     }
                 }
                 mapInteraction.draw(world, player.getX() + GamePanel.TILE_SIZE / 2.0, player.getY() + GamePanel.TILE_SIZE / 2.0, weaponManager);

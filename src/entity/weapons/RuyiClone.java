@@ -40,8 +40,50 @@ public final class RuyiClone {
     private static final double STOP_DISTANCE = 42.0;
     private static final double ATTACK_INTERVAL = 0.28;
     private static final double BASE_DAMAGE = 15.0;
-    private static final float CLONE_ALPHA = 0.75f;
-    private static final Color AURA_GOLD = new Color(255, 215, 75, 110);
+    public static final float CLONE_ALPHA = 0.75f;
+    public static final Color AURA_GOLD = new Color(255, 215, 75, 110);
+    public static final Color TINT_GOLD = new Color(255, 215, 75, 135);
+    private static BufferedImage sharedTintBuffer;
+
+    /**
+     * Draws an entity into a reusable offscreen buffer, tints non-transparent pixels with the
+     * clone gold palette via SrcAtop (preserving alpha), and composites at CLONE_ALPHA.
+     */
+    public static void drawTintedGold(Graphics2D target, double originX, double originY,
+                                      int width, int height, java.util.function.Consumer<Graphics2D> drawer) {
+        if (target == null || drawer == null || width <= 0 || height <= 0) return;
+        if (sharedTintBuffer == null
+                || sharedTintBuffer.getWidth() < width
+                || sharedTintBuffer.getHeight() < height) {
+            sharedTintBuffer = new BufferedImage(
+                    Math.max(width, 480),
+                    Math.max(height, 480),
+                    BufferedImage.TYPE_INT_ARGB);
+        }
+        int ox = (int) Math.floor(originX);
+        int oy = (int) Math.floor(originY);
+        Graphics2D bg = sharedTintBuffer.createGraphics();
+        try {
+            bg.setComposite(AlphaComposite.Clear);
+            bg.fillRect(0, 0, width, height);
+            bg.setComposite(AlphaComposite.SrcOver);
+            bg.translate(-ox, -oy);
+            drawer.accept(bg);
+            bg.setTransform(new AffineTransform());
+            bg.setComposite(AlphaComposite.SrcAtop);
+            bg.setColor(TINT_GOLD);
+            bg.fillRect(0, 0, width, height);
+        } finally {
+            bg.dispose();
+        }
+        Composite oldComp = target.getComposite();
+        try {
+            target.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, CLONE_ALPHA));
+            target.drawImage(sharedTintBuffer, ox, oy, ox + width, oy + height, 0, 0, width, height, null);
+        } finally {
+            target.setComposite(oldComp);
+        }
+    }
 
     private static final class CloneUnit {
         double x;
