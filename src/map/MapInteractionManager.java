@@ -1798,6 +1798,7 @@ public final class MapInteractionManager {
                 "PHÒNG 4 · RƯƠNG BOSS & CỔNG",
                 "• Mở Rương Boss [E]: nhận 1 Item & rơi 1 Vũ khí mới",
                 "• Lại gần vũ khí dưới đất, bấm [E] để đổi trực tiếp",
+                "• Đủ 5/5 Item: lại gần Item rơi, click ô Item trên HUD rồi bấm [E] để đổi",
                 "• Lại gần Cổng và bấm [E] để hoàn thành hướng dẫn!"
         ));
         addFloatingText(cx, cy - 38, "⭐ RƯƠNG BOSS HOÀNG KIM ⭐", new Color(255, 70, 70));
