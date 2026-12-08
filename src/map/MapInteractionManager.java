@@ -780,6 +780,7 @@ public final class MapInteractionManager {
     // =========================================================================
     private final List<LootDrop> drops = new ArrayList<>();
     private final List<WeaponDrop> weaponDrops = new ArrayList<>();
+    private final List<GroundItem> groundItems = new ArrayList<>();
     private final List<Chest> chests = new ArrayList<>();
     private final List<Shrine> shrines = new ArrayList<>();
     private final List<EventNode> eventNodes = new ArrayList<>();
@@ -1078,6 +1079,59 @@ public final class MapInteractionManager {
             }
         }
 
+        /** Item bị động rơi dưới đất (khi túi 5/5 hoặc vừa được hoán đổi). */
+        public static final class GroundItem {
+            public double x, y;
+            public final Item item;
+            private final double startX, startY;
+            private double scatterTime = 0.0;
+            private static final double SCATTER_DURATION = 0.22;
+            private double bobPhase;
+
+            public GroundItem(double startX, double startY, double targetX, double targetY, Item item) {
+                this.startX = startX;
+                this.startY = startY;
+                this.x = targetX;
+                this.y = targetY;
+                this.item = item;
+                this.bobPhase = RND.nextDouble() * 6.28;
+            }
+
+            void update(double dt) {
+                bobPhase += dt * 3.5;
+                if (scatterTime < SCATTER_DURATION) {
+                    scatterTime = Math.min(SCATTER_DURATION, scatterTime + dt);
+                }
+            }
+
+            void draw(Graphics2D g2, boolean showPrompt, boolean inventoryFull) {
+                double t = scatterTime >= SCATTER_DURATION ? 1.0 : (scatterTime / SCATTER_DURATION);
+                double ease = 1.0 - (1.0 - t) * (1.0 - t);
+                double vx = startX + (x - startX) * ease;
+                double vy = startY + (y - startY) * ease - Math.sin(t * Math.PI) * 14.0;
+                int cx = (int) Math.round(vx);
+                int cy = (int) Math.round(vy);
+                int bobY = (int) Math.round(Math.sin(bobPhase) * 2.5);
+
+                g2.setColor(new Color(0, 0, 0, 110));
+                g2.fillOval(cx - 14, cy + 6, 28, 9);
+                Color glow = item.glowColor();
+                g2.setColor(new Color(glow.getRed(), glow.getGreen(), glow.getBlue(), 85));
+                g2.fillOval(cx - 15, cy - 11 + bobY, 30, 30);
+                g2.setColor(item.primaryColor());
+                g2.drawOval(cx - 15, cy - 11 + bobY, 30, 30);
+
+                ItemBadgeRenderer.drawIcon(g2, item, cx, cy + 4 + bobY, 20);
+
+                if (showPrompt) {
+                    String badge = inventoryFull
+                            ? item.displayName() + " (Chọn ô + [E] để đổi)"
+                            : "[E] Nhặt: " + item.displayName();
+                    drawPromptBadge(g2, cx, cy - 26, badge);
+                }
+            }
+        }
+
     private static final class EventNode {
         final double x, y;
         final Room.EventVariant variant;
@@ -1217,6 +1271,7 @@ public final class MapInteractionManager {
         for (EventNode eventNode : eventNodes) eventNode.update(dt);
         for (ShopItem si : shopItems) si.update(dt);
         for (WeaponDrop wd : weaponDrops) wd.update(dt);
+        for (GroundItem gi : groundItems) gi.update(dt);
 
         // Cập nhật Loot Drops & Nhặt đồ
         for (Iterator<LootDrop> it = drops.iterator(); it.hasNext(); ) {
@@ -1336,6 +1391,13 @@ public final class MapInteractionManager {
                 best = wd;
             }
         }
+        for (GroundItem gi : groundItems) {
+            double d = Math.hypot(px - gi.x, py - gi.y);
+            if (d <= 60.0 && d < bestDist) {
+                bestDist = d;
+                best = gi;
+            }
+        }
         for (Chest chest : chests) {
             if (chest.opened) continue;
             double d = Math.hypot(px - chest.x, py - chest.y);
@@ -1409,16 +1471,31 @@ public final class MapInteractionManager {
             return true;
         }
 
+        if (target instanceof GroundItem gi) {
+            if (player == null || gi.item == null) return false;
+            if (!player.getItems().isFull()) {
+                player.grantItem(gi.item);
+                groundItems.remove(gi);
+                addFloatingText(px, py - 24, "Nhặt: " + gi.item.displayName(), gi.item.glowColor());
+                if (bossItemListener != null) {
+                    bossItemListener.accept(gi.item);
+                }
+                if (effects != null) {
+                    effects.burstPalette(px, py, 18, gi.item.primaryColor(), gi.item.glowColor(), Color.WHITE);
+                }
+            } else {
+                addFloatingText(gi.x, gi.y - 26,
+                        "Túi đầy (5/5)! Chọn ô Item trên HUD rồi bấm [E] để đổi",
+                        new Color(255, 215, 110));
+            }
+            return true;
+        }
+
         if (target instanceof Chest chest) {
             chest.opened = true;
             if (chest.isBossChest && player != null) {
-                Item reward = player.grantBossChestItem(RND);
-                addFloatingText(chest.x, chest.y - 28,
-                        "Nhận được vật phẩm " + reward.displayName(),
-                        reward.glowColor());
-                if (bossItemListener != null) {
-                    bossItemListener.accept(reward);
-                }
+                Item reward = player.getItems().rollBossChestItem(RND);
+                giveOrDropItem(reward, player, chest.x, chest.y + 12, "Nhận được vật phẩm ", true);
                 if (wm != null) {
                     Weapon bossWeapon = wm.consumeFloorBossDrop(currentLevel);
                     if (bossWeapon != null) {
@@ -1490,10 +1567,8 @@ public final class MapInteractionManager {
             case TREASURE -> {
                 node.used = true;
                 if (player != null) {
-                    Item reward = player.grantBossChestItem(RND);
-                    addFloatingText(node.x, node.y - 28,
-                            "Rương Sự Kiện: " + reward.displayName(), reward.glowColor());
-                    if (bossItemListener != null) bossItemListener.accept(reward);
+                    Item reward = player.getItems().rollEventChestItem(RND);
+                    giveOrDropItem(reward, player, node.x, node.y + 12, "Rương Sự Kiện: ", true);
                 }
                 if (effects != null) {
                     effects.burstPalette(node.x, node.y, 32,
@@ -1616,11 +1691,7 @@ public final class MapInteractionManager {
                 addFloatingText(si.x, si.y - 24, "Hồi đầy 100% Khiên!", new Color(115, 210, 255));
             }
             case PASSIVE_ITEM -> {
-                player.grantItem(si.item);
-                addFloatingText(si.x, si.y - 24, "Đã mua " + si.displayName() + "!", si.item.glowColor());
-                if (bossItemListener != null) {
-                    bossItemListener.accept(si.item);
-                }
+                giveOrDropItem(si.item, player, si.x, si.y, "Đã mua ", true);
             }
         }
         if (effects != null) {
@@ -1772,6 +1843,7 @@ public final class MapInteractionManager {
         currentGameMap = gameMap;
         drops.clear();
         weaponDrops.clear();
+        groundItems.clear();
         chests.clear();
         shrines.clear();
         eventNodes.clear();
@@ -1867,16 +1939,14 @@ public final class MapInteractionManager {
         specs.add(new ShopItemSpec(ShopItemKind.SHIELD_POTION, null, shieldPrice));
 
         List<Item> available = new ArrayList<>();
-        for (Item candidate : Item.values()) {
-            if (player == null || !player.getItems().has(candidate)) {
-                available.add(candidate);
-            }
-        }
+        java.util.Collections.addAll(available, Item.values());
         java.util.Collections.shuffle(available, RND);
         int passiveWanted = Math.min(totalWanted - 2, available.size());
         for (int i = 0; i < passiveWanted; i++) {
-            int price = scaleShopPrice(70 + RND.nextInt(11), level);
-            specs.add(new ShopItemSpec(ShopItemKind.PASSIVE_ITEM, available.get(i), price));
+            Item candidate = available.get(i);
+            int regularBasePrice = 70 + RND.nextInt(11);
+            int price = computeShopPassiveItemPrice(candidate, regularBasePrice, level);
+            specs.add(new ShopItemSpec(ShopItemKind.PASSIVE_ITEM, candidate, price));
         }
 
         double spacing = 56.0;
@@ -1888,9 +1958,16 @@ public final class MapInteractionManager {
         }
     }
 
-    private static int scaleShopPrice(int baseStage1Price, int level) {
-        if (level <= 0) return baseStage1Price;
-        return (int) Math.round(baseStage1Price * Math.pow(1.5, level));
+    public static int computeShopPassiveItemPrice(Item item, int regularBasePrice, int level) {
+        double effectiveBase = (item != null && item.isResonanceItem())
+                ? regularBasePrice * 1.6
+                : regularBasePrice;
+        return scaleShopPrice(effectiveBase, level);
+    }
+
+    public static int scaleShopPrice(double baseStage1Price, int level) {
+        int stageMinusOne = Math.max(0, level);
+        return (int) Math.round(baseStage1Price * Math.pow(1.25, stageMinusOne));
     }
 
     private record ShopItemSpec(ShopItemKind kind, Item item, int price) {}
@@ -1910,17 +1987,148 @@ public final class MapInteractionManager {
         for (WeaponDrop wd : weaponDrops) {
             list.add(new double[]{wd.x, wd.y, 1.0});
         }
+        for (GroundItem gi : groundItems) {
+            list.add(new double[]{gi.x, gi.y, 1.0});
+        }
         return list;
+    }
+
+    public GroundItem findClosestGroundItem(double px, double py) {
+        GroundItem best = null;
+        double bestDist = Double.POSITIVE_INFINITY;
+        for (GroundItem gi : groundItems) {
+            double d = Math.hypot(px - gi.x, py - gi.y);
+            if (d <= 60.0 && d < bestDist) {
+                bestDist = d;
+                best = gi;
+            }
+        }
+        return best;
+    }
+
+    public String getNearbyGroundItemName(double px, double py) {
+        GroundItem gi = findClosestGroundItem(px, py);
+        return gi != null && gi.item != null ? gi.item.displayName() : null;
+    }
+
+    public boolean swapSelectedSlotWithGroundItem(int slotIndex, double px, double py,
+                                                  Player player, EffectManager effects) {
+        if (player == null) return false;
+        GroundItem gi = findClosestGroundItem(px, py);
+        if (gi == null || gi.item == null) return false;
+        Item newItem = gi.item;
+        Item oldItem = player.swapItemAt(slotIndex, newItem);
+        if (oldItem == null) return false;
+        groundItems.remove(gi);
+        spawnGroundItemAt(oldItem, px, py);
+        addFloatingText(px, py - 24,
+                "Đổi: " + oldItem.displayName() + " ↔ " + newItem.displayName(),
+                newItem.glowColor());
+        if (messageListener != null) {
+            messageListener.accept("Đã đổi " + oldItem.displayName() + " lấy " + newItem.displayName() + ".");
+        }
+        if (effects != null) {
+            effects.burstPalette(px, py, 20, newItem.primaryColor(), newItem.glowColor(), Color.WHITE);
+        }
+        return true;
+    }
+
+    public void giveOrDropItem(Item item, Player player, double px, double py,
+                               String sourcePrefix, boolean notifyListener) {
+        if (item == null || player == null) return;
+        if (player.grantItem(item)) {
+            addFloatingText(px, py - 28, sourcePrefix + item.displayName(), item.glowColor());
+            if (notifyListener && bossItemListener != null) {
+                bossItemListener.accept(item);
+            }
+        } else {
+            spawnGroundItemNearPlayer(item, px, py);
+            addFloatingText(px, py - 28,
+                    "Túi đầy (5/5)! Rơi " + item.displayName() + " xuống đất",
+                    new Color(255, 205, 100));
+            if (messageListener != null) {
+                messageListener.accept("Túi đầy (5/5)! " + item.displayName() + " đã rơi xuống đất.");
+            }
+        }
+    }
+
+    public GroundItem spawnGroundItemNearPlayer(Item item, double px, double py) {
+        if (item == null) return null;
+        double[] spot = findSafeGroundItemSpot(px, py, false);
+        GroundItem gi = new GroundItem(px, py, spot[0], spot[1], item);
+        groundItems.add(gi);
+        return gi;
+    }
+
+    private GroundItem spawnGroundItemAt(Item item, double px, double py) {
+        if (item == null) return null;
+        double[] spot = isGroundItemSpotValid(px, py, 56.0, 0.0)
+                ? new double[]{px, py}
+                : findSafeGroundItemSpot(px, py, true);
+        GroundItem gi = new GroundItem(px, py, spot[0], spot[1], item);
+        groundItems.add(gi);
+        return gi;
+    }
+
+    private double[] findSafeGroundItemSpot(double px, double py, boolean allowOriginFirst) {
+        if (allowOriginFirst && isGroundItemSpotValid(px, py, 56.0, 32.0)) {
+            return new double[]{px, py};
+        }
+        double[] radii = {40.0, 56.0, 72.0, 26.0, 88.0};
+        for (double minGroundGap : new double[]{32.0, 0.0}) {
+            for (double minShopGap : new double[]{60.0, 44.0}) {
+                for (double r : radii) {
+                    for (int i = 0; i < 16; i++) {
+                        double angle = (Math.PI * 2.0 * i) / 16.0;
+                        double cx = px + Math.cos(angle) * r;
+                        double cy = py + Math.sin(angle) * r;
+                        if (isGroundItemSpotValid(cx, cy, minShopGap, minGroundGap)) {
+                            return new double[]{cx, cy};
+                        }
+                    }
+                }
+            }
+        }
+        return new double[]{px, py};
+    }
+
+    private boolean isGroundItemSpotValid(double cx, double cy, double minShopGap, double minGroundGap) {
+        if (currentGameMap != null && !currentGameMap.canStand(cx, cy, 14.0)) {
+            return false;
+        }
+        if (minShopGap > 0) {
+            for (ShopItem si : shopItems) {
+                if (Math.hypot(cx - si.x, cy - si.y) < minShopGap) {
+                    return false;
+                }
+            }
+        }
+        if (minGroundGap > 0) {
+            for (GroundItem gi : groundItems) {
+                if (Math.hypot(cx - gi.x, cy - gi.y) < minGroundGap) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public List<GroundItem> getGroundItems() {
+        return java.util.Collections.unmodifiableList(groundItems);
     }
 
     // =========================================================================
     // DRAWING
     // =========================================================================
     public void draw(Graphics2D g2, double px, double py) {
-        draw(g2, px, py, null);
+        draw(g2, px, py, null, false);
     }
 
     public void draw(Graphics2D g2, double px, double py, WeaponManager wm) {
+        draw(g2, px, py, wm, false);
+    }
+
+    public void draw(Graphics2D g2, double px, double py, WeaponManager wm, boolean inventoryFull) {
         var oldComp = g2.getComposite();
         var oldHints = g2.getRenderingHints();
         // Chuẩn thẩm mỹ 16-bit Pixel Art: Tắt khử răng cưa vector, giữ pixel sắc nét
@@ -1944,9 +2152,13 @@ public final class MapInteractionManager {
             chest.draw(g2, chest == closest);
         }
 
-        // 2.5 Vẽ Vũ Khí Rơi Dưới Đất
+        // 2.5 Vẽ Vũ Khí & Item Rơi Dưới Đất
         for (WeaponDrop wd : weaponDrops) {
             wd.draw(g2, wm != null ? wm.icon(wd.weapon) : null, wd == closest);
+        }
+        GroundItem closestGround = findClosestGroundItem(px, py);
+        for (GroundItem gi : groundItems) {
+            gi.draw(g2, gi == closestGround, inventoryFull);
         }
 
         // 2.6 Vẽ Quầy Cửa Hàng & Vật Phẩm Đang Bán

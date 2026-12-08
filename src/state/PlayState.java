@@ -450,6 +450,22 @@ public class PlayState extends GameState {
         if (!items.hasRuyiClone(currentWeapon)) {
             ruyiClone.deactivate();
         }
+        player.hp = Math.min(player.hp, player.getMaxHp());
+        player.shield = Math.min(player.shield, player.getMaxShield());
+    }
+
+    public void receiveSacrificeItem(item.Item chosen) {
+        Player player = gsm.gp.getPlayer();
+        if (player == null || chosen == null) return;
+        double px = player.getX() + GamePanel.TILE_SIZE / 2.0;
+        double py = player.getY() + GamePanel.TILE_SIZE / 2.0;
+        if (player.grantItem(chosen)) {
+            syncWeaponAndItemSynergies(player);
+            showMapMessage("Hiến tế thành công (-50 Max HP): Nhận " + chosen.displayName() + "!");
+        } else {
+            mapInteraction.spawnGroundItemNearPlayer(chosen, px, py);
+            showMapMessage("Hiến tế thành công (-50 Max HP): Túi đầy (5/5), " + chosen.displayName() + " rơi xuống đất!");
+        }
     }
 
     public void showMapMessage(String text) {
@@ -586,9 +602,15 @@ public class PlayState extends GameState {
     void debugGrantItem(item.Item item) {
         Player player = gsm.gp.getPlayer();
         if (player == null || item == null) return;
-        player.grantItem(item);
-        syncWeaponAndItemSynergies(player);
-        mapMessage = "Debug: Đã nhận " + item.displayName();
+        if (player.grantItem(item)) {
+            syncWeaponAndItemSynergies(player);
+            mapMessage = "Debug: Đã nhận " + item.displayName();
+        } else {
+            double px = player.getX() + GamePanel.TILE_SIZE / 2.0;
+            double py = player.getY() + GamePanel.TILE_SIZE / 2.0;
+            mapInteraction.spawnGroundItemNearPlayer(item, px, py);
+            mapMessage = "Debug: Túi đầy (5/5), rơi " + item.displayName() + " xuống đất";
+        }
         messageSeconds = 2.5;
     }
 
@@ -794,7 +816,8 @@ public class PlayState extends GameState {
                                 g -> drawMonster(g, ally));
                     }
                 }
-                mapInteraction.draw(world, player.getX() + GamePanel.TILE_SIZE / 2.0, player.getY() + GamePanel.TILE_SIZE / 2.0, weaponManager);
+                mapInteraction.draw(world, player.getX() + GamePanel.TILE_SIZE / 2.0,
+                        player.getY() + GamePanel.TILE_SIZE / 2.0, weaponManager, player.getItems().isFull());
 
                 // 3. ENTITY: interleave player, monsters and extra weapon entities by their feet Y.
                 List<Monster> orderedMonsters = monsterDrawOrder;
@@ -884,7 +907,12 @@ public class PlayState extends GameState {
         // 8. HUD: screen-space, drawn directly at panel resolution after pixel-art blit.
         Player player = gsm.gp.getPlayer();
         drawBossHealthBar(g2);
-        if (player != null) hud.draw(g2, weaponManager, player);
+        if (player != null) {
+            String nearbyGroundItem = mapInteraction.getNearbyGroundItemName(
+                    player.getX() + GamePanel.TILE_SIZE / 2.0,
+                    player.getY() + GamePanel.TILE_SIZE / 2.0);
+            hud.draw(g2, weaponManager, player, nearbyGroundItem);
+        }
 
         // --- Minimap: square 220×220, top-right corner ---
         final int MM_SIZE = 220;
@@ -1138,13 +1166,19 @@ public class PlayState extends GameState {
             requestSlowMotion(0,1);
             gsm.changeState(new PauseState(gsm, this));
             return;
-        } else if(k==KeyEvent.VK_E){
-            if(!playerStunned() && !showLargeMap) {
+        } else if (k == KeyEvent.VK_E) {
+            if (!playerStunned() && !showLargeMap) {
                 Player player = gsm.gp.getPlayer();
                 if (player != null) {
-                    if (mapInteraction.interact(player.getX() + GamePanel.TILE_SIZE / 2.0,
-                            player.getY() + GamePanel.TILE_SIZE / 2.0,
-                            player, weaponManager, effects, gsm.gp.getMonsters())) {
+                    double px = player.getX() + GamePanel.TILE_SIZE / 2.0;
+                    double py = player.getY() + GamePanel.TILE_SIZE / 2.0;
+                    if (hud.hasSelectedItem()) {
+                        if (mapInteraction.swapSelectedSlotWithGroundItem(
+                                hud.getSelectedSlotIndex(), px, py, player, effects)) {
+                            hud.clearSelectedItem();
+                            syncWeaponAndItemSynergies(player);
+                        }
+                    } else if (mapInteraction.interact(px, py, player, weaponManager, effects, gsm.gp.getMonsters())) {
                         syncWeaponAndItemSynergies(player);
                     }
                 }

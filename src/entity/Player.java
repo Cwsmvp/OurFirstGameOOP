@@ -298,15 +298,25 @@ public class Player {
         return rolled;
     }
 
-    /** Grants a specific item to the player and applies immediate max-stat bonuses. */
-    public void grantItem(Item item) {
-        if (item == null) return;
-        items.add(item);
+    /** Grants a specific item to the player if space remains (max 5). Returns true if added. */
+    public boolean grantItem(Item item) {
+        if (item == null || !items.add(item)) return false;
         if (item == Item.HEART_BOX) {
             hp = Math.min(getMaxHp(), hp + Item.HEART_BOX_HP_BONUS);
         } else if (item == Item.DAOIST_ROBE) {
             shield = Math.min(getMaxShield(), shield + (Item.DAOIST_ROBE_MAX_SHIELD - MAX_SHIELD));
         }
+        return true;
+    }
+
+    /** Replaces the item at {@code slotIndex} with {@code newItem}, clamping HP and shield to updated caps. */
+    public Item swapItemAt(int slotIndex, Item newItem) {
+        Item old = items.replaceAt(slotIndex, newItem);
+        if (old != null) {
+            hp = Math.min(hp, getMaxHp());
+            shield = Math.min(shield, getMaxShield());
+        }
+        return old;
     }
 
     public boolean consumeRevivedNotice() {
@@ -328,8 +338,7 @@ public class Player {
         damage = (int) Math.ceil(damage * (1 - incomingDamageReduction) * items.getIncomingDamageMultiplier(activeWeapon));
         if (damage <= 0) return;
 
-        damage = Math.max(0, damage - items.getFlatDamageReduction());
-        if (damage <= 0) return;
+        damage = Math.max(1, damage - items.getFlatDamageReduction());
 
         // Khiên hấp thụ sát thương trước
         int absorbedDamage = Math.min(shield, damage);

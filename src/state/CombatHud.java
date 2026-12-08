@@ -57,38 +57,42 @@ final class CombatHud {
     private final BufferedImage barsFill = load("/ui/player_bars_new.png");
     private final BufferedImage barsFrame = load("/ui/player_bars_new_frame.png");
     private final List<ItemSlotHitbox> itemHitboxes = new ArrayList<>();
-    private Item selectedItem;
+    private int selectedSlotIndex = -1;
     private Rectangle popupBounds;
 
-    private record ItemSlotHitbox(Rectangle bounds, Item item) {}
+    private record ItemSlotHitbox(Rectangle bounds, int slotIndex, Item item) {}
 
     boolean hasSelectedItem() {
-        return selectedItem != null;
+        return selectedSlotIndex >= 0;
+    }
+
+    int getSelectedSlotIndex() {
+        return selectedSlotIndex;
     }
 
     void clearSelectedItem() {
-        selectedItem = null;
+        selectedSlotIndex = -1;
     }
 
     boolean handleClick(int mx, int my) {
         for (ItemSlotHitbox hit : itemHitboxes) {
             if (hit.bounds.contains(mx, my)) {
-                selectedItem = (selectedItem == hit.item) ? null : hit.item;
+                selectedSlotIndex = (selectedSlotIndex == hit.slotIndex) ? -1 : hit.slotIndex;
                 return true;
             }
         }
-        if (selectedItem != null) {
-            if (popupBounds != null && popupBounds.contains(mx, my)) {
-                selectedItem = null;
-                return true;
-            }
-            selectedItem = null;
+        if (selectedSlotIndex >= 0) {
+            selectedSlotIndex = -1;
             return true;
         }
         return false;
     }
 
     void draw(Graphics2D g, WeaponManager weaponManager, Player player) {
+        draw(g, weaponManager, player, null);
+    }
+
+    void draw(Graphics2D g, WeaponManager weaponManager, Player player, String nearbyGroundItemName) {
         Weapon weapon = weaponManager == null ? null : weaponManager.current();
         int barsWidth = 315;
         int barsHeight = (int) Math.round(BARS_SOURCE_HEIGHT * barsWidth / (double) BARS_SOURCE_WIDTH);
@@ -98,10 +102,12 @@ final class CombatHud {
         drawWeaponSkillHud(g, weaponManager);
         drawControlsHint(g, GamePanel.GAME_WIDTH);
 
-        if (selectedItem != null && player != null && player.getItems().has(selectedItem)) {
-            drawItemDetailPopup(g, selectedItem, player.getItems().count(selectedItem), weapon, 8, barsY + barsHeight + 28);
+        if (selectedSlotIndex >= 0 && player != null && selectedSlotIndex < player.getItems().size()) {
+            Item selectedItem = player.getItems().get(selectedSlotIndex);
+            drawItemDetailPopup(g, selectedItem, player.getItems().count(selectedItem),
+                    weapon, nearbyGroundItemName, 8, barsY + barsHeight + 28);
         } else {
-            selectedItem = null;
+            selectedSlotIndex = -1;
             popupBounds = null;
         }
     }
@@ -110,19 +116,18 @@ final class CombatHud {
         itemHitboxes.clear();
         if (player == null) return;
         ItemInventory inv = player.getItems();
-        Map<Item, Integer> entries = inv.entries();
-        if (entries.isEmpty()) return;
+        List<Item> slots = inv.asList();
+        if (slots.isEmpty()) return;
 
         Font oldFont = g.getFont();
         Color oldColor = g.getColor();
         Font labelFont = new Font(Font.SANS_SERIF, Font.BOLD, 10);
-        Font countFont = new Font(Font.SANS_SERIF, Font.BOLD, 9);
 
         int slotSize = 26;
         int gap = 4;
         int paddingX = 6;
         int labelW = 36;
-        int panelW = paddingX * 2 + labelW + entries.size() * slotSize + Math.max(0, entries.size() - 1) * gap;
+        int panelW = paddingX * 2 + labelW + slots.size() * slotSize + Math.max(0, slots.size() - 1) * gap;
         int panelH = slotSize + 8;
 
         g.setColor(new Color(14, 12, 18, 190));
@@ -136,26 +141,17 @@ final class CombatHud {
 
         int ix = x + paddingX + labelW;
         int iy = y + 4;
-        for (Map.Entry<Item, Integer> entry : entries.entrySet()) {
-            Item item = entry.getKey();
-            int count = entry.getValue();
-            boolean isSelected = item == selectedItem;
+        for (int i = 0; i < slots.size(); i++) {
+            Item item = slots.get(i);
+            boolean isSelected = (i == selectedSlotIndex);
             g.setColor(isSelected ? new Color(63, 42, 24, 240) : new Color(26, 22, 32, 220));
             g.fillRoundRect(ix, iy, slotSize, slotSize, 6, 6);
             g.setColor(isSelected ? GOLD : item.primaryColor());
             g.drawRoundRect(ix, iy, slotSize, slotSize, 6, 6);
 
             ItemBadgeRenderer.drawIcon(g, item, ix + slotSize / 2, iy + slotSize / 2, 16);
-            itemHitboxes.add(new ItemSlotHitbox(new Rectangle(ix, iy, slotSize, slotSize), item));
+            itemHitboxes.add(new ItemSlotHitbox(new Rectangle(ix, iy, slotSize, slotSize), i, item));
 
-            if (count > 1) {
-                g.setFont(countFont);
-                String tag = "x" + count;
-                g.setColor(SHADOW);
-                g.drawString(tag, ix + slotSize - 12, iy + slotSize - 2);
-                g.setColor(WHITE);
-                g.drawString(tag, ix + slotSize - 13, iy + slotSize - 3);
-            }
             ix += slotSize + gap;
         }
 
@@ -163,7 +159,8 @@ final class CombatHud {
         g.setColor(oldColor);
     }
 
-    private void drawItemDetailPopup(Graphics2D g, Item item, int count, Weapon currentWeapon, int x, int y) {
+    private void drawItemDetailPopup(Graphics2D g, Item item, int count, Weapon currentWeapon,
+                                     String nearbyGroundItemName, int x, int y) {
         Font oldFont = g.getFont();
         Color oldColor = g.getColor();
         Font titleFont = new Font(Font.SANS_SERIF, Font.BOLD, 12);
@@ -181,10 +178,12 @@ final class CombatHud {
         List<String> synergyLines = hasSynergy
                 ? wrapText("Cộng hưởng (" + item.synergyWeapon() + "): " + item.synergyDescription(), textWidth, bodyMetrics)
                 : List.of();
+        boolean hasSwapHint = nearbyGroundItemName != null && !nearbyGroundItemName.isEmpty();
 
         int lineH = bodyMetrics.getHeight();
         int height = 42 + baseLines.size() * lineH
                 + (hasSynergy ? 8 + synergyLines.size() * lineH : 0)
+                + (hasSwapHint ? 18 : 0)
                 + 20;
 
         popupBounds = new Rectangle(x, y, width, height);
@@ -215,6 +214,10 @@ final class CombatHud {
             }
         }
         g.setFont(hintFont);
+        if (hasSwapHint) {
+            g.setColor(new Color(130, 245, 165));
+            g.drawString("Bấm [E] để đổi với " + nearbyGroundItemName + " dưới đất", x + 12, y + height - 22);
+        }
         g.setColor(new Color(165, 180, 200));
         g.drawString("Click vào item hoặc ESC để đóng", x + 12, y + height - 8);
 

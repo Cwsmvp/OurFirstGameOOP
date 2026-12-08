@@ -43,6 +43,10 @@ public class ItemSystemTest {
         testWindBoots();
         testBerserkerHelm();
         testBattery();
+        testMaxFiveItemsDuplicatesAndResonance();
+        testGroundItemDropSwapAndLevelClear();
+        testLootPoolRules();
+        testShopPricing();
         System.out.println("All ItemSystemTest checks passed!");
     }
 
@@ -125,7 +129,7 @@ public class ItemSystemTest {
         assertTrue(player.hp == 185, "Hard Armor should reduce 25 damage by 10 -> 15 taken");
 
         player.takeDamage(10);
-        assertTrue(player.hp == 185, "Hard Armor should reduce 10 damage to 0");
+        assertTrue(player.hp == 184, "Hard Armor should reduce 10 damage to minimum 1 -> 184");
     }
 
     private static void testHourglassAndGloves() {
@@ -217,5 +221,90 @@ public class ItemSystemTest {
         bowBattery.addEnergy(10.0);
         assertClose(bowBase.energy(), 10.0, 1e-6, "Base ulti energy gain");
         assertClose(bowBattery.energy(), 11.0, 1e-6, "Battery must increase ulti charge by 10%");
+    }
+
+    private static void testMaxFiveItemsDuplicatesAndResonance() {
+        Player player = new Player(new KeyHandler());
+        for (int i = 0; i < 5; i++) {
+            assertTrue(player.grantItem(Item.HOURGLASS), "Should add duplicate Hourglass #" + (i + 1));
+        }
+        assertTrue(player.getItems().isFull(), "Inventory should be full at 5 items");
+        assertTrue(!player.grantItem(Item.GLOVES), "Should reject 6th item when bag is 5/5");
+        assertTrue(player.getItems().size() == 5, "Inventory size must stay 5");
+        assertTrue(player.getItems().count(Item.HOURGLASS) == 5, "Should hold 5 copies of Hourglass");
+        assertClose(player.getItems().getCooldownScale(), Math.pow(0.90, 5), 1e-6, "5 Hourglasses stack multiplicatively");
+
+        // Resonance items: holding 2 Red Hares with GuanDao only triggers 1x resonance (4x damage, 2x incoming)
+        Player guanDaoPlayer = new Player(new KeyHandler());
+        entity.weapons.GuanDao guanDao = new entity.weapons.GuanDao();
+        guanDaoPlayer.grantItem(Item.RED_HARE);
+        guanDaoPlayer.grantItem(Item.RED_HARE);
+        assertClose(guanDaoPlayer.getItems().getDamageDealtMultiplier(guanDao), 4.0, 1e-6,
+                "Multiple Red Hares must only trigger GuanDao damage resonance once");
+        assertClose(guanDaoPlayer.getItems().getIncomingDamageMultiplier(guanDao), 2.0, 1e-6,
+                "Multiple Red Hares must only trigger GuanDao incoming resonance once");
+        assertClose(guanDaoPlayer.getItems().getMoveSpeedMultiplier(guanDao), 1.44, 1e-6,
+                "Multiple Red Hares still stack base move speed");
+    }
+
+    private static void testGroundItemDropSwapAndLevelClear() {
+        Player player = new Player(new KeyHandler());
+        player.grantItem(Item.HEART_BOX);
+        player.grantItem(Item.GLOVES);
+        player.grantItem(Item.GLOVES);
+        player.grantItem(Item.WIND_BOOTS);
+        player.grantItem(Item.BATTERY);
+        assertTrue(player.getItems().isFull(), "Player should have 5 items");
+        player.hp = player.getMaxHp(); // 250
+
+        MapInteractionManager mgr = new MapInteractionManager();
+        mgr.giveOrDropItem(Item.HOURGLASS, player, 100, 100, "Test: ", false);
+        assertTrue(mgr.getGroundItems().size() == 1, "6th item must spawn as GroundItem");
+        assertTrue(mgr.getGroundItems().get(0).item == Item.HOURGLASS, "GroundItem must be Hourglass");
+
+        // Swap slot 0 (HEART_BOX) with GroundItem (HOURGLASS)
+        double gx = mgr.getGroundItems().get(0).x;
+        double gy = mgr.getGroundItems().get(0).y;
+        assertTrue(mgr.swapSelectedSlotWithGroundItem(0, gx, gy, player, null), "Swap should succeed");
+        assertTrue(player.getItems().get(0) == Item.HOURGLASS, "Slot 0 must now hold Hourglass");
+        assertTrue(player.getItems().get(1) == Item.GLOVES && player.getItems().get(2) == Item.GLOVES,
+                "Duplicate Gloves in slots 1 and 2 must remain intact");
+        assertTrue(player.hp <= player.getMaxHp(), "HP must be clamped after dropping Heart Box");
+        assertTrue(mgr.getGroundItems().size() == 1 && mgr.getGroundItems().get(0).item == Item.HEART_BOX,
+                "Old Heart Box must be dropped on the ground");
+
+        // Level change must clear ground items
+        mgr.onLevelChange(1, null, player);
+        assertTrue(mgr.getGroundItems().isEmpty(), "GroundItems must be cleared on level change");
+    }
+
+    private static void testLootPoolRules() {
+        item.ItemInventory inv = new item.ItemInventory();
+        java.util.Random rng = new java.util.Random(42);
+        // Fill inventory with regular items
+        inv.add(Item.HEART_BOX);
+        inv.add(Item.GLOVES);
+        for (int i = 0; i < 100; i++) {
+            Item bossRoll = inv.rollBossChestItem(rng);
+            assertTrue(!bossRoll.isResonanceItem(), "Boss Chest must NEVER roll resonance items: " + bossRoll);
+        }
+        List<Item> sacrificeChoices = inv.rollDistinctItems(3, rng);
+        assertTrue(sacrificeChoices.size() == 3, "Sacrifice must offer 3 choices");
+        assertTrue(sacrificeChoices.get(0) != sacrificeChoices.get(1)
+                && sacrificeChoices.get(1) != sacrificeChoices.get(2)
+                && sacrificeChoices.get(0) != sacrificeChoices.get(2),
+                "Sacrifice 3 choices must be distinct");
+    }
+
+    private static void testShopPricing() {
+        assertTrue(MapInteractionManager.scaleShopPrice(100, 0) == 100, "Stage 1 scale is 1.0");
+        assertTrue(MapInteractionManager.scaleShopPrice(100, 1) == 125, "Stage 2 scale is 1.25");
+        assertTrue(MapInteractionManager.scaleShopPrice(100, 2) == 156, "Stage 3 scale is 1.25^2 = 1.5625 -> 156");
+        assertTrue(MapInteractionManager.computeShopPassiveItemPrice(Item.GLOVES, 75, 0) == 75,
+                "Regular item stage 1 price has no 1.6x multiplier");
+        assertTrue(MapInteractionManager.computeShopPassiveItemPrice(Item.GOLDEN_HEADBAND, 75, 0) == 120,
+                "Resonance item stage 1 price is 1.6x (75 * 1.6 = 120)");
+        assertTrue(MapInteractionManager.computeShopPassiveItemPrice(Item.DEMON_HEART, 75, 1) == 150,
+                "Resonance item stage 2 price is round(75 * 1.6 * 1.25) = 150");
     }
 }

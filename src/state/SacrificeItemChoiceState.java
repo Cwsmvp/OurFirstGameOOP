@@ -60,10 +60,7 @@ public class SacrificeItemChoiceState extends MenuScreen {
     private void pickItem(int index) {
         if (index < 0 || index >= choices.size()) return;
         Item chosen = choices.get(index);
-        if (player != null) {
-            player.grantItem(chosen);
-        }
-        playState.showMapMessage("Hiến tế thành công (-50 Max HP): Nhận " + chosen.displayName() + "!");
+        playState.receiveSacrificeItem(chosen);
         gsm.changeState(playState);
     }
 

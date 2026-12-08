@@ -150,4 +150,9 @@ public enum Item {
     public String synergyDescription() {
         return synergyDescription;
     }
+
+    /** True for the 4 items that have weapon-specific resonance synergies. */
+    public boolean isResonanceItem() {
+        return synergyWeapon != null && !synergyWeapon.isEmpty();
+    }
 }
