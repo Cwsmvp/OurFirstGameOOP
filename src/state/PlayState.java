@@ -44,7 +44,7 @@ public class PlayState extends GameState {
     private static final double MONSTER_SIZE_BOOST = 1.5;
     private static final double MONSTER_VISUAL_SCALE = 1.10 * MONSTER_SIZE_BOOST;
     private static final Comparator<Monster> MONSTER_DRAW_ORDER =
-            Comparator.comparingInt((Monster monster) -> monster.y + GamePanel.TILE_SIZE);
+            Comparator.comparingInt((Monster monster) -> monster.getY() + GamePanel.TILE_SIZE);
     private static final Comparator<CombatContext.ExtraEntity> EXTRA_ENTITY_DRAW_ORDER =
             Comparator.comparingDouble(CombatContext.ExtraEntity::sortY);
     private final List<CombatTarget> combatTargets = new ArrayList<>();
@@ -225,7 +225,7 @@ public class PlayState extends GameState {
                 ruyiClone.reset(gsm.gp.getPlayer());
                 tamedAllies.clear();
                 goldDroppedMonsters.clear();
-                gsm.gp.getMonsters().clear();
+                gsm.gp.clearMonsters();
                 roomMonsters.clear();
                 roomWave.clear();
                 combatTargets.clear();
@@ -332,7 +332,7 @@ public class PlayState extends GameState {
         }
         for (Monster monster : spawned) {
             monster.alertPlayer();
-            gsm.gp.getMonsters().add(monster);
+            gsm.gp.addMonster(monster);
         }
         roomMonsters.put(room, spawned);
     }
@@ -383,7 +383,7 @@ public class PlayState extends GameState {
                         (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
                 summoned.alertPlayer();
                 occupants.add(summoned);
-                gsm.gp.getMonsters().add(summoned);
+                gsm.gp.addMonster(summoned);
             }
             return;
         }
@@ -401,7 +401,7 @@ public class PlayState extends GameState {
                         (int) Math.round(point[1] - (GamePanel.TILE_SIZE * .75 - 1)));
                 add.alertPlayer();
                 occupants.add(add);
-                gsm.gp.getMonsters().add(add);
+                gsm.gp.addMonster(add);
             }
         }
     }
@@ -811,8 +811,8 @@ public class PlayState extends GameState {
                     if (ally.isAlive()) {
                         world.setColor(RuyiClone.AURA_GOLD);
                         world.fillOval((int) Math.round(ally.feetX() - 16), (int) Math.round(ally.feetY() - 6), 32, 12);
-                        double anchorX = ally.x + GamePanel.TILE_SIZE / 2.0;
-                        double anchorY = ally.y + GamePanel.TILE_SIZE;
+                        double anchorX = ally.getX() + GamePanel.TILE_SIZE / 2.0;
+                        double anchorY = ally.getY() + GamePanel.TILE_SIZE;
                         RuyiClone.drawTintedGold(world, anchorX - 240, anchorY - 380, 480, 480,
                                 g -> drawMonster(g, ally));
                     }
@@ -837,7 +837,7 @@ public class PlayState extends GameState {
                 int mi = 0, ei = 0;
                 int mSize = orderedMonsters.size(), eSize = extras.size();
                 while (mi < mSize || ei < eSize) {
-                    double mY = mi < mSize ? (orderedMonsters.get(mi).y + GamePanel.TILE_SIZE) : Double.MAX_VALUE;
+                    double mY = mi < mSize ? (orderedMonsters.get(mi).getY() + GamePanel.TILE_SIZE) : Double.MAX_VALUE;
                     double eY = ei < eSize ? extras.get(ei).sortY() : Double.MAX_VALUE;
                     double nextY = Math.min(mY, eY);
                     if (!playerDrawn && playerFeetY <= nextY) {
@@ -1277,8 +1277,8 @@ public class PlayState extends GameState {
     private void drawMonster(Graphics2D g, Monster monster) {
         var old = g.getTransform();
         try {
-            double anchorX = monster.x + GamePanel.TILE_SIZE / 2.0;
-            double anchorY = monster.y + GamePanel.TILE_SIZE;
+            double anchorX = monster.getX() + GamePanel.TILE_SIZE / 2.0;
+            double anchorY = monster.getY() + GamePanel.TILE_SIZE;
             g.translate(anchorX, anchorY);
             double scale = monster.usesGlobalVisualScale()
                     ? MONSTER_VISUAL_SCALE * (monster.isEncounterBoss() ? 1.20 : 1.0)
