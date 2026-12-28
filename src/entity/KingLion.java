@@ -831,7 +831,7 @@ public class KingLion extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         long now = now();
 
@@ -882,7 +882,7 @@ public class KingLion extends Monster {
 
         } else {
             // IDLE chờ phát hiện Player, CHASE thì đuổi theo (nhanh hơn tốc độ cơ bản): nằm trong Monster
-            super.update();
+            super.onUpdate();
         }
 
         updateSide();

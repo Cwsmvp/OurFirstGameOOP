@@ -1090,11 +1090,11 @@ public class Valentine extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
 
-            super.update();
+            super.onUpdate();
 
             return;
         }
@@ -1154,7 +1154,7 @@ public class Valentine extends Monster {
         // Đang khựng: để Monster xử lý (hết khựng thì tự về CHASE)
         if (state == MonsterState.HURT) {
 
-            super.update();
+            super.onUpdate();
             updateSide();
 
             return;

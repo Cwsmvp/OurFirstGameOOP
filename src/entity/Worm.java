@@ -590,7 +590,7 @@ public class Worm extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         long now = now();
 
@@ -617,7 +617,7 @@ public class Worm extends Monster {
         }
 
         // AI, di chuyển, choáng và góc nhìn nằm trong Monster
-        super.update();
+        super.onUpdate();
 
         updateSide();
 

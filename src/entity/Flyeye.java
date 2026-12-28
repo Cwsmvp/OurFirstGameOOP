@@ -373,13 +373,13 @@ public class Flyeye extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
             return;
         }
 
-        super.update();
+        super.onUpdate();
 
         updateSide();
         updateFlap();

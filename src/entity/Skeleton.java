@@ -502,14 +502,14 @@ public class Skeleton extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         // Đã chết: để Monster quản lý trạng thái chết
         if (state == MonsterState.DEAD || hp <= 0) {
 
             guarding = false;
 
-            super.update();
+            super.onUpdate();
 
             syncStateTime();
 
@@ -548,7 +548,7 @@ public class Skeleton extends Monster {
         // Cập nhật AI từ Monster
         // --------------------------------------
 
-        super.update();
+        super.onUpdate();
 
         updateSide();
 

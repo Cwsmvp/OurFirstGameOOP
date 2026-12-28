@@ -2,8 +2,6 @@ package entity;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
-import java.awt.BasicStroke;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
 import Main.GamePanel;
@@ -356,13 +354,19 @@ public class Monster implements CombatTarget {
     // 6. CẬP NHẬT QUÁI VẬT
     // =====================================
 
-    public void update() {
-        if (ally && !allyNativeUpdating) return;
-
+    /** Template Method: khung cố định, lớp con không ghi đè được. */
+    public final void update() {
         // Đang pause: đồng hồ không chạy, mọi bộ đếm đứng yên
         if (isGamePaused()) {
             return;
         }
+
+        onUpdate();
+    }
+
+    /** Hook: lớp con ghi đè để thêm logic riêng, gọi super.onUpdate() để dùng AI chung. */
+    protected void onUpdate() {
+        if (ally && !allyNativeUpdating) return;
 
         if (hp <= 0 || state == MonsterState.DEAD) {
 
@@ -1744,113 +1748,13 @@ public class Monster implements CombatTarget {
         combatHitRadius = Math.max(1, Math.max(halfW, halfH) * fill);
     }
 
-    public final void drawHealthBarOverlay(Graphics2D g2) {
-        drawHealthBarOverlay(g2, 1.0);
-    }
-
-    /** visualScale: quai dang duoc ve phong to quanh chan bao nhieu lan, thanh mau duoc nang len tuong ung. */
-    public final void drawHealthBarOverlay(Graphics2D g2, double visualScale) {
-        if (!isAlive() || encounterBoss) return;
-
-        int barHeight = Math.max(9, healthBarWidth * (724 / 3) / 2172);
-        int centerX = (int) Math.round(x());
-        int barX = centerX - healthBarWidth / 2;
-        double feetY = y + GamePanel.TILE_SIZE;
-        int barY;
-        if (!Double.isNaN(fittedSpriteTop)) {
-            barY = (int) Math.round(feetY + fittedSpriteTop * visualScale) - barHeight - 6;
-        } else {
-            barY = getHealthBarY(barHeight);
-            barY = (int) Math.round(feetY - (feetY - barY) * visualScale);
-        }
-        MonsterHealthBar.draw(g2, barX, barY, healthBarWidth, hp / (double) maxHp);
-    }
-
-    public final void drawDebugHitboxes(Graphics2D g) {
-        Color oldColor = g.getColor();
-        java.awt.Stroke oldStroke = g.getStroke();
-        try {
-            g.setStroke(new BasicStroke(1.5f));
-
-            // Hitbox va chạm tường (vòng chân) - màu đỏ
-            g.setColor(new Color(255, 70, 70, 210));
-            double fr = feetRadius();
-            double fcx = x + solidOffsetX + solidWidth / 2.0;
-            double fcy = y + solidOffsetY + solidHeight / 2.0;
-            int fd = (int) Math.ceil(fr * 2);
-            g.drawOval((int) Math.round(fcx - fr), (int) Math.round(fcy - fr), fd, fd);
-
-            // Đường A* đang đi - màu xanh
-            double[][] p = path;
-            if (p != null && pathIndex < p.length) {
-                g.setColor(new Color(60, 220, 255, 220));
-                int px = (int) Math.round(feetX());
-                int py = (int) Math.round(feetY());
-                for (int i = pathIndex; i < p.length; i++) {
-                    int nx = (int) Math.round(p[i][0]);
-                    int ny = (int) Math.round(p[i][1]);
-                    g.drawLine(px, py, nx, ny);
-                    g.drawOval(nx - 2, ny - 2, 4, 4);
-                    px = nx;
-                    py = ny;
-                }
-            }
-
-            // Dòng chẩn đoán trên đầu quái
-            boolean locked = combatStatuses.has(StatusEffect.Type.STUNNED)
-                    || combatStatuses.has(StatusEffect.Type.ROOTED)
-                    || knockbackRemaining > 0;
-            String info = state
-                    + (locked ? " LOCKED" : "")
-                    + (isBlocked(x, y) ? " EMBEDDED" : "")
-                    + (lineClear ? " line:ok" : " line:BLOCKED")
-                    + (path == null ? " path:none" : " path:" + path.length);
-            int tx0 = x - 20;
-            int ty0 = y - 6;
-            g.setColor(Color.BLACK);
-            g.drawString(info, tx0 + 1, ty0 + 1);
-            g.setColor(Color.WHITE);
-            g.drawString(info, tx0, ty0);
-
-            // Hitbox trúng đòn - màu vàng
-            g.setColor(new Color(255, 210, 40, 220));
-            int diameter = (int) Math.ceil(radius() * 2);
-            g.drawOval((int) Math.round(this.x() - radius()),
-                    (int) Math.round(this.y() - radius()), diameter, diameter);
-        } finally {
-            g.setColor(oldColor);
-            g.setStroke(oldStroke);
-        }
-    }
-
     // =====================================
     // 18. VẼ MONSTER MẶC ĐỊNH
     // =====================================
 
+    // Cách vẽ mặc định nằm ở MonsterRenderer. Lớp con có sprite riêng thì ghi đè hàm này.
     public void draw(Graphics2D g2) {
-
-        // Hiệu ứng nhấp nháy khi chết (dùng đồng hồ game nên đứng yên khi pause)
-        if (state == MonsterState.DEAD) {
-
-            long elapsed = now() - deathStartTime;
-
-            if (elapsed >= deathAnimationDuration) {
-                return;
-            }
-
-            boolean visible = (elapsed / blinkInterval) % 2 == 0;
-
-            if (!visible) {
-                return;
-            }
-        }
-
-        int size = GamePanel.TILE_SIZE;
-
-        // Vẽ thân Monster
-        g2.setColor(Color.RED);
-        g2.fillOval(x, y, size, size);
-
+        MonsterRenderer.drawDefault(g2, this);
     }
 
     // =========================================================================
@@ -1872,14 +1776,6 @@ public class Monster implements CombatTarget {
         new Color(20, 180, 255),
         new Color(255, 45, 165),
         new Color(255, 70, 15)
-    };
-
-    private static final Color[] STAGE_TELEGRAPH_COLORS = {
-        new Color(175, 80, 255),
-        new Color(40, 215, 130),
-        new Color(50, 205, 255),
-        new Color(255, 75, 175),
-        new Color(255, 90, 30)
     };
 
     private static final int[] STAGE_BASE_DAMAGES = {5, 7, 9, 11, 13};
@@ -2041,75 +1937,37 @@ public class Monster implements CombatTarget {
         }
     }
 
-    public void drawBulletHellTelegraph(Graphics2D g2) {
-        if (!bulletHellCharging || hp <= 0 || state == MonsterState.DEAD) return;
+    // =====================================
+    // DỮ LIỆU CHỈ ĐỌC CHO MonsterRenderer
+    // =====================================
 
-        int mx = (int) Math.round(x + GamePanel.TILE_SIZE / 2.0);
-        int my = (int) Math.round(y + GamePanel.TILE_SIZE / 2.0);
-
-        int stageIdx = Math.max(0, Math.min(STAGE_TELEGRAPH_COLORS.length - 1, encounterStage));
-        Color stageColor = STAGE_TELEGRAPH_COLORS[stageIdx];
-
-        double maxCharge = getBulletHellChargeDuration();
-        double progress = Math.max(0.0, Math.min(1.0, bulletHellChargeTimer / maxCharge));
-        int r = (int) Math.round(12.0 + progress * 22.0);
-        int alpha = (int) Math.round(100 + (1.0 - progress) * 155);
-
-        var oldComp = g2.getComposite();
-        var oldHints = g2.getRenderingHints();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-        g2.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, alpha / 255f));
-
-        // 1. VÒNG MA PHÁP RETICLE 16-BIT (4 góc ngắm pixel co dần về tâm)
-        int cornerLen = Math.max(4, r / 3);
-        g2.setColor(stageColor);
-
-        // Góc trên-trái
-        g2.fillRect(mx - r, my - r, cornerLen, 2);
-        g2.fillRect(mx - r, my - r, 2, cornerLen);
-
-        // Góc trên-phải
-        g2.fillRect(mx + r - cornerLen, my - r, cornerLen, 2);
-        g2.fillRect(mx + r - 2, my - r, 2, cornerLen);
-
-        // Góc dưới-trái
-        g2.fillRect(mx - r, my + r - 2, cornerLen, 2);
-        g2.fillRect(mx - r, my + r - cornerLen, 2, cornerLen);
-
-        // Góc dưới-phải
-        g2.fillRect(mx + r - cornerLen, my + r - 2, cornerLen, 2);
-        g2.fillRect(mx + r - 2, my + r - cornerLen, 2, cornerLen);
-
-        // 4 vạch ngắm pixel hướng chính (N, S, E, W)
-        g2.fillRect(mx - 1, my - r - 3, 2, 4);
-        g2.fillRect(mx - 1, my + r, 2, 4);
-        g2.fillRect(mx - r - 3, my - 1, 4, 2);
-        g2.fillRect(mx + r, my - 1, 4, 2);
-
-        // Tâm cảnh báo điểm sáng pixel trắng
-        g2.setColor(Color.WHITE);
-        g2.fillRect(mx - 1, my - 1, 3, 3);
-
-        // 2. BIỂU TƯỢNG CẢNH BÁO [ ! ] 16-BIT RETRO JRPG TRÊN ĐẦU QUÁI
-        g2.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 1.0f));
-        int alertX = mx;
-        int alertY = (int) Math.round(my - GamePanel.TILE_SIZE * 0.75);
-
-        // Hộp thoại pixel 1px viền đen
-        g2.setColor(new Color(15, 10, 15));
-        g2.fillRect(alertX - 5, alertY - 14, 11, 13);
-        g2.fillRect(alertX - 1, alertY - 1, 3, 2); // Chóp nhọn trỏ xuống
-
-        // Thân hộp thoại màu vàng tươi / màu theo màn
-        g2.setColor(new Color(255, 220, 40));
-        g2.fillRect(alertX - 4, alertY - 13, 9, 11);
-
-        // Chấm than pixel màu đỏ sẫm đặc trưng
-        g2.setColor(new Color(190, 20, 20));
-        g2.fillRect(alertX - 1, alertY - 11, 3, 5); // Thân chấm than
-        g2.fillRect(alertX - 1, alertY - 5, 3, 2);  // Chấm chân
-
-        g2.setComposite(oldComp);
-        g2.setRenderingHints(oldHints);
+    int healthBarWidth() { return healthBarWidth; }
+    double fittedSpriteTop() { return fittedSpriteTop; }
+    boolean isBlinkVisible() {
+        if (state != MonsterState.DEAD) return true;
+        long elapsed = now() - deathStartTime;
+        return elapsed < deathAnimationDuration && (elapsed / blinkInterval) % 2 == 0;
+    }
+    boolean isBulletHellCharging() {
+        return bulletHellCharging && hp > 0 && state != MonsterState.DEAD;
+    }
+    /** 1.0 lúc bắt đầu tụ lực, giảm về 0.0 lúc bắn. */
+    double bulletHellChargeProgress() {
+        return Math.max(0.0, Math.min(1.0, bulletHellChargeTimer / getBulletHellChargeDuration()));
+    }
+    int encounterStage() { return encounterStage; }
+    boolean isMovementLocked() {
+        return combatStatuses.has(StatusEffect.Type.STUNNED)
+                || combatStatuses.has(StatusEffect.Type.ROOTED)
+                || knockbackRemaining > 0;
+    }
+    boolean hasLineToTarget() { return lineClear; }
+    int pathIndex() { return pathIndex; }
+    /** Bản sao sâu: phần vẽ không sửa được đường đi thật. */
+    double[][] pathCopy() {
+        if (path == null) return null;
+        double[][] copy = new double[path.length][];
+        for (int i = 0; i < path.length; i++) copy[i] = path[i].clone();
+        return copy;
     }
 }

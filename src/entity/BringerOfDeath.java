@@ -712,14 +712,14 @@ public class BringerOfDeath extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
             spells.clear();
             casting = false;
             vanished = false;
             returnSpell = null;
-            super.update();
+            super.onUpdate();
             return;
         }
 
@@ -745,7 +745,7 @@ public class BringerOfDeath extends Monster {
                 cancelCast();
             }
 
-            super.update();
+            super.onUpdate();
             updateSide();
             syncStateTime();
             return;
@@ -764,7 +764,7 @@ public class BringerOfDeath extends Monster {
             return;
         }
 
-        super.update();
+        super.onUpdate();
 
         updateSide();
         syncStateTime();

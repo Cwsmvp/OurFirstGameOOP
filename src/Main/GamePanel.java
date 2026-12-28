@@ -1,5 +1,6 @@
 package Main;
 
+import entity.MonsterRenderer;
 import entity.Monster;
 import entity.MonsterCatalog;
 import entity.MonsterState;
@@ -153,8 +154,8 @@ public class GamePanel extends JPanel {
 
         for (Monster monster : monsters) {
             monster.draw(g2);
-            //monster.drawHealthBarOverlay(g2);
-            if (drawHitboxes) monster.drawDebugHitboxes(g2);
+            //MonsterRenderer.drawHealthBar(g2, monster, 1.0);
+            if (drawHitboxes) MonsterRenderer.drawDebugHitboxes(g2, monster);
         }
     }
 
@@ -164,7 +165,7 @@ public class GamePanel extends JPanel {
 
     // visualScale: he so phong to luc ve quai, de thanh mau nam tren dau quai da phong to
     public void drawMonsterHealthBars(Graphics2D g2, double visualScale) {
-        for (Monster monster : monsters) monster.drawHealthBarOverlay(g2, visualScale);
+        for (Monster monster : monsters) MonsterRenderer.drawHealthBar(g2, monster, visualScale);
     }
 
     // Dùng chung va chạm map cho tuần tra, truy đuổi và đẩy lùi quái.

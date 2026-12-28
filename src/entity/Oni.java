@@ -486,7 +486,7 @@ public class Oni extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
 
@@ -495,7 +495,7 @@ public class Oni extends Monster {
 
         // AI, di chuyển, tấn công và nhận sát thương
         // được kế thừa từ Monster
-        super.update();
+        super.onUpdate();
 
         updateSide();
 

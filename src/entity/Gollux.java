@@ -657,7 +657,7 @@ public class Gollux extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
             return;
@@ -670,7 +670,7 @@ public class Gollux extends Monster {
         }
 
         // AI, di chuyển, tấn công, choáng và góc nhìn nằm trong Monster
-        super.update();
+        super.onUpdate();
 
         updateSide();
 

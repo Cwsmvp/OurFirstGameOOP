@@ -1017,7 +1017,7 @@ public class Tengu extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
             return;
@@ -1044,7 +1044,7 @@ public class Tengu extends Monster {
         // Bị đánh: Monster lo phần choáng rồi chuyển lại CHASE
         if (state == MonsterState.HURT) {
 
-            super.update();
+            super.onUpdate();
             updateSide();
             syncStateTime();
             moving = false;
@@ -1055,7 +1055,7 @@ public class Tengu extends Monster {
         // Chưa thức dậy: chờ Player lại gần, rồi chạy intro
         if (!introDone) {
 
-            super.update();
+            super.onUpdate();
 
             if (state == MonsterState.CHASE) {
                 startAction(Action.INTRO, now);
@@ -1083,7 +1083,7 @@ public class Tengu extends Monster {
 
         } else {
             // Đuổi theo Player (nhanh hơn tốc độ cơ bản) nằm trong Monster
-            super.update();
+            super.onUpdate();
         }
 
         updateSide();

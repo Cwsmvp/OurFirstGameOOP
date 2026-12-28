@@ -757,7 +757,7 @@ public class Kitsune extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         long now = now();
 
@@ -788,7 +788,7 @@ public class Kitsune extends Monster {
         }
 
         // AI, di chuyển và trạng thái HURT nằm trong Monster
-        super.update();
+        super.onUpdate();
 
         updateSide();
 
