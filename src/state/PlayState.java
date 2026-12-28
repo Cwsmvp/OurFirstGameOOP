@@ -1,5 +1,6 @@
 package state;
 
+import entity.MonsterRenderer;
 import Main.GamePanel;
 import entity.Player;
 import entity.Facing;
@@ -849,7 +850,7 @@ public class PlayState extends GameState {
                     if (mY <= eY) {
                         Monster monster = orderedMonsters.get(mi++);
                         drawMonster(world, monster);
-                        if (drawHitboxes) monster.drawDebugHitboxes(world);
+                        if (drawHitboxes) MonsterRenderer.drawDebugHitboxes(world, monster);
                     } else {
                         extras.get(ei++).draw(world);
                     }
@@ -1286,7 +1287,7 @@ public class PlayState extends GameState {
             g.translate(-anchorX, -anchorY);
             monster.setVisualScale(scale);   // hitbox phong theo hinh
             monster.draw(g);
-            monster.drawBulletHellTelegraph(g);
+            MonsterRenderer.drawBulletHellTelegraph(g, monster);
         } finally {
             g.setTransform(old);
         }

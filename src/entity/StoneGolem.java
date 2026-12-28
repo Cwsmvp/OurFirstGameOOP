@@ -1280,7 +1280,7 @@ public class StoneGolem extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         long now = now();
 

@@ -456,7 +456,7 @@ public class DarkElf extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         long now = now();
 
@@ -500,7 +500,7 @@ public class DarkElf extends Monster {
 
             // Dùng AI chung khi không niệm; sát thương thường không ngắt cast.
             attacking = false;
-            super.update();
+            super.onUpdate();
         }
     }
 

@@ -288,7 +288,7 @@ public class Ninja extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
             return;
@@ -316,7 +316,7 @@ public class Ninja extends Monster {
 
             // AI chung xử lý di chuyển; sát thương thường không ngắt đòn.
             attacking = false;
-            super.update();
+            super.onUpdate();
         }
     }
 

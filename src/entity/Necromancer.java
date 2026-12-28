@@ -432,7 +432,7 @@ public class Necromancer extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
             projectileActive = false;
@@ -471,7 +471,7 @@ public class Necromancer extends Monster {
 
             // Dùng AI chung khi không niệm; sát thương thường không ngắt cast.
             castType = CastType.NONE;
-            super.update();
+            super.onUpdate();
         }
 
         // Linh hồn đã bắn ra vẫn tiếp tục bay dù Necromancer đang ở trạng thái nào

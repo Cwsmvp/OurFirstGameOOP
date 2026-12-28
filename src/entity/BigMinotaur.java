@@ -617,14 +617,14 @@ public class BigMinotaur extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    protected void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
             return;
         }
 
         // AI, di chuyển và tấn công được xử lý trong Monster
-        super.update();
+        super.onUpdate();
 
         updateSide();
 

@@ -595,7 +595,7 @@ public class Centaur extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         if (state == MonsterState.DEAD || hp <= 0) {
 
@@ -611,7 +611,7 @@ public class Centaur extends Monster {
 
         if (!dashActive || state == MonsterState.HURT) {
 
-            super.update();
+            super.onUpdate();
         } else if (dashControlled) {
             dashActive = false;
         }

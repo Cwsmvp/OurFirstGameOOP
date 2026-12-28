@@ -620,13 +620,13 @@ public class Omukade extends Monster {
     // ==========================================
 
     @Override
-    public void update() {
+    public void onUpdate() {
 
         // Chảy máu chạy độc lập với Omukade  [CHẢY MÁU]
         processBleed(now());
 
         // Monster.update() lo: đồng hồ game, pause, chết, choáng/trói/đẩy lùi
-        super.update();
+        super.onUpdate();
     }
 
     @Override
