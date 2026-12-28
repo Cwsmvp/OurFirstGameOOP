@@ -984,7 +984,7 @@ public final class RuyiStaff extends Weapon {
                 kr.elapsed = 0;
                 kr.duration = duration;
                 kr.maxHeight = height;
-                kr.baseY = m.y;
+                kr.baseY = m.getY();
                 return;
             }
         }
@@ -996,14 +996,14 @@ public final class RuyiStaff extends Weapon {
             kr.elapsed += dt;
 
             if (!kr.target.isAlive() || kr.elapsed >= kr.duration) {
-                kr.monster.y = kr.baseY;
+                kr.monster.setY(kr.baseY);
                 kr.active = false;
                 kr.target = null;
                 kr.monster = null;
             } else {
                 double t = kr.elapsed / kr.duration;
                 double h = 4.0 * kr.maxHeight * t * (1.0 - t);
-                kr.monster.y = kr.baseY - (int) Math.round(h);
+                kr.monster.setY(kr.baseY - (int) Math.round(h));
             }
         }
     }

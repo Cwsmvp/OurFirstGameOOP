@@ -11,7 +11,7 @@ import entity.combat.StatusEffect;
 import entity.combat.StatusEffectManager;
 import map.GameMap;
 
-public class Monster implements CombatTarget {
+public abstract class Monster implements CombatTarget {
 
     // =====================================
     // 1. THÔNG TIN CƠ BẢN
@@ -21,12 +21,12 @@ public class Monster implements CombatTarget {
     private Player player;
 
     // Vị trí quái vật
-    public int x, y;
+    protected int x, y;
 
     // Tốc độ di chuyển
     private final int baseSpeed;
     protected int chaseSpeed;
-    public int speed;
+    protected int speed;
 
     protected static final int SLOW_CHASE_SPEED = 2;
     protected static final int STANDARD_CHASE_SPEED = 3;
@@ -34,7 +34,7 @@ public class Monster implements CombatTarget {
 
     // Máu
     private int maxHp;
-    public int hp;
+    protected int hp;
 
     // Sát thương cơ bản
     protected int attackDamage;
@@ -97,7 +97,13 @@ public class Monster implements CombatTarget {
     // 2. TRẠNG THÁI QUÁI VẬT
     // =====================================
 
-    public MonsterState state = MonsterState.IDLE;
+    protected MonsterState state = MonsterState.IDLE;
+
+    // Bên ngoài package chỉ được đọc, không được sửa trực tiếp
+    public int getX() { return x; }
+    public int getY() { return y; }
+    public void setY(int newY) { y = newY; }   // chỉ dùng cho hiệu ứng hất tung
+    public MonsterState getState() { return state; }
 
     // Góc nhìn theo radian (0: phải, PI/2: xuống, PI: trái, -PI/2: lên)
     protected double facingAngle = 0;

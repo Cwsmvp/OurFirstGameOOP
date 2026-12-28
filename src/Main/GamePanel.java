@@ -9,6 +9,7 @@ import map.GameMap;
 import state.GameStateManager;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import javax.swing.JFrame;
@@ -130,7 +131,15 @@ public class GamePanel extends JPanel {
     // Cho phép Player / đạn truy cập danh sách quái để gây sát thương
     // Ví dụ: for (Monster m : gp.getMonsters()) m.takeDamage(10);
     public List<Monster> getMonsters() {
-        return monsters;
+        return Collections.unmodifiableList(monsters);   // chỉ đọc
+    }
+
+    public void addMonster(Monster monster) {
+        monsters.add(monster);
+    }
+
+    public void clearMonsters() {
+        monsters.clear();
     }
 
     // PlayState gọi mỗi lần update khi game đang chạy.
@@ -202,7 +211,7 @@ public class GamePanel extends JPanel {
 
             Monster a = monsters.get(i);
 
-            if (a.state == MonsterState.DEAD) {
+            if (a.getState() == MonsterState.DEAD) {
                 continue;
             }
 
@@ -210,12 +219,12 @@ public class GamePanel extends JPanel {
 
                 Monster b = monsters.get(j);
 
-                if (b.state == MonsterState.DEAD) {
+                if (b.getState() == MonsterState.DEAD) {
                     continue;
                 }
 
-                double dx = b.x - a.x;
-                double dy = b.y - a.y;
+                double dx = b.getX() - a.getX();
+                double dy = b.getY() - a.getY();
                 double distanceSquared = dx * dx + dy * dy;
 
                 if (distanceSquared >= minDistanceSquared) {
@@ -270,19 +279,19 @@ public class GamePanel extends JPanel {
             return;
         }
 
-        double distA = Math.hypot(player.getX() - a.x, player.getY() - a.y);
-        double distB = Math.hypot(player.getX() - b.x, player.getY() - b.y);
+        double distA = Math.hypot(player.getX() - a.getX(), player.getY() - a.getY());
+        double distB = Math.hypot(player.getX() - b.getX(), player.getY() - b.getY());
 
         Monster back = distA > distB ? a : b;
         int backIndex = distA > distB ? indexA : indexB;
 
         // Chỉ quái đang đuổi mới đi vòng, quái đang đánh thì đứng yên
-        if (back.state != MonsterState.CHASE) {
+        if (back.getState() != MonsterState.CHASE) {
             return;
         }
 
-        double toPlayerX = player.getX() - back.x;
-        double toPlayerY = player.getY() - back.y;
+        double toPlayerX = player.getX() - back.getX();
+        double toPlayerY = player.getY() - back.getY();
         double length = Math.hypot(toPlayerX, toPlayerY);
 
         if (length < 0.001) {
